@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Groovewarp</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Groovewarp</h1>
+  <p>Take a video back to the year of a song.</p>
+</header>
+
+<main>
+  <section class="files">
+    <label class="drop" id="videoDrop"><input type="file" id="video" accept="video/*" multiple><b>Add your videos</b><span>One or several, from 2 seconds long</span></label>
+    <label class="drop" id="songDrop"><input type="file" id="song" accept="audio/*,video/*"><b>Add the song</b><span>An audio file you own</span></label>
+  </section>
+
+  <form id="lookup" class="lookup">
+    <label>Song title<input id="title" autocomplete="off" required></label>
+    <label>Artist<input id="artist" autocomplete="off"></label>
+    <button class="quiet">Find its year</button>
+    <p id="found" role="status"></p>
+  </form>
+
+  <section aria-labelledby="dialH">
+    <h2 id="dialH">Tune the year</h2>
+    <div class="dial">
+      <output id="yearOut" for="year"></output>
+      <input type="range" id="year" min="1920" max="2026" value="1977" aria-label="Year">
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+    </div>
+    <div id="scenes" class="scenes" role="radiogroup" aria-label="Scene"></div>
+    <dl id="details"></dl>
+  </section>
+
+  <section aria-labelledby="modeH">
+    <h2 id="modeH">How far back?</h2>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="look" checked><b>Film look only</b><span>Free, runs on your computer. Clothes stay as they are.</span></label>
+      <label><input type="radio" name="mode" value="ai" id="aiMode"><b>Full transformation</b><span id="aiNote">Changes clothes, hair and setting with Runway.</span></label>
+    </div>
+    <div id="aiOptions" hidden>
+      <label>Where the song was big<input id="place" maxlength="60" placeholder="City or country, optional"></label>
+      <div class="checks">
+        <label><input type="checkbox" id="changeHair" checked>Change hairstyles</label>
+        <label><input type="checkbox" id="changeSetting" checked>Change the background</label>
+      </div>
+      <label>Instructions for the restyle<textarea id="prompt" rows="6"></textarea></label>
+      <p class="hint" id="promptHint"></p>
+      <label class="consent"><input type="checkbox" id="consent">Everyone in this video is an adult and agreed to be restyled. I understand the clip is sent to Runway.</label>
+    </div>
+    <details>
+      <summary>Change clothes for free with your own Google Colab</summary>
+      <ol>
+        <li>Open <code>colab/groovewarp.ipynb</code> from this project in Google Colab and pick a GPU.</li>
+        <li>Run it on your clip and paste in the description below.</li>
+        <li>Add the finished clip here and choose "Film look only".</li>
+      </ol>
+      <label>Description for this scene<textarea id="describe" rows="4" readonly></textarea></label>
+      <button type="button" class="quiet" id="copy">Copy description</button>
+    </details>
+  </section>
+
+  <section aria-labelledby="cutH">
+    <h2 id="cutH">Timing</h2>
+    <div class="timing">
+      <label>Length <output id="secOut"></output><input type="range" id="seconds" min="2" max="30" value="10"></label>
+      <label>Cut the video<select id="cut"><option value="4">Every 4 beats</option><option value="2">Every 2 beats</option><option value="8">Every 8 beats</option><option value="0">Don't cut it</option></select></label>
+      <label>Shape<select id="shape"><option value="original">Same as my video</option><option value="tall">Tall (TikTok, Reels, Shorts)</option><option value="square">Square</option><option value="wide">Wide (YouTube)</option></select></label>
+      <label>Song starts at (seconds)<input id="songStart" type="number" min="0" step="0.1" placeholder="Loudest part"></label>
+      <label id="origWrap" hidden>Keep original sound <output id="origOut">0%</output><input type="range" id="orig" min="0" max="100" value="0"></label>
+    </div>
+  </section>
+
+  <label class="consent" id="rightsWrap" hidden><input type="checkbox" id="rights">I may use this video and this song, and the people in the video are fine with it.</label>
+
+  <section class="go">
+    <button id="make" disabled>Make the video</button>
+    <p id="status" role="status">Add a video and a song to start.</p>
+  </section>
+
+  <section id="result" hidden>
+    <video id="player" controls playsinline></video>
+    <p id="facts"></p>
+    <a id="save" download="groovewarp.mp4">Save the video</a>
+  </section>
+
+  <footer id="privacy" hidden><p></p><button class="quiet" id="forget">Delete my files now</button></footer>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
