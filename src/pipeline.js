@@ -1,12 +1,11 @@
 import { join } from 'node:path';
 import { probe, decodePcm, planShots, assemble, joinClips, finish, SHAPES } from './ffmpeg.js';
 import { findBeats, loudestStart, RATE } from './beats.js';
-import { restyle } from './runway.js';
 
 const friendly = (m) => Object.assign(new Error(m), { friendly: true });
-export const MAX_SECONDS = 30; // Runway's limit for one edit
+export const MAX_SECONDS = 60;
 
-export async function transform({ dir, videos, shape = 'original', song, scene, seconds, songStart, beatsPerCut, originalVolume, ai, promptText }, onStatus = () => {}, opts = {}) {
+export async function transform({ dir, videos, shape = 'original', song, scene, seconds, songStart, beatsPerCut, originalVolume }, onStatus = () => {}) {
   onStatus('Listening for the beat');
   const [a, ...vs] = await Promise.all([song, ...videos].map(probe));
   if (vs.some((v) => !v.hasVideo || v.duration < 2)) throw friendly('Each video needs to be at least 2 seconds long.');
@@ -45,13 +44,8 @@ export async function transform({ dir, videos, shape = 'original', song, scene, 
     await joinClips(parts, clip);
   }
 
-  let styled = clip;
-  if (ai) {
-    styled = join(dir, 'restyled.mp4');
-    await restyle(clip, promptText, styled, onStatus, opts.pollMs);
-  }
   onStatus('Adding the film look and the song');
   const out = join(dir, 'final.mp4');
-  await finish({ video: styled, song, original: vs[0].hasAudio && count === 1 ? videos[0] : null, out, look: scene.look, songStart: start, duration, originalVolume });
+  await finish({ video: clip, song, original: vs[0].hasAudio && count === 1 ? videos[0] : null, out, look: scene.look, songStart: start, duration, originalVolume });
   return { out, bpm, cuts: count, duration, songStart: start };
 }

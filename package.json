@@ -6,7 +6,7 @@
   "description": "Send a video back to the era and scene of a song.",
   "engines": { "node": ">=22.9" },
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/server.js",
+    "start": "node src/server.js",
     "test": "node --test test/*.test.js"
   }
 }

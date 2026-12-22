@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { SCENES, buildPrompt, pickScene, GUARD, PROMPT_LIMIT } from '../src/eras.js';
+import { SCENES, describeScene, pickScene } from '../src/eras.js';
 import { LOOKS } from '../src/looks.js';
 import { findBeats, RATE } from '../src/beats.js';
 import { planCuts, planShots } from '../src/ffmpeg.js';
 import { lookupSong } from '../src/song.js';
 import { dir, ff, click, pcm } from './helpers.js';
 
-test('every scene has a valid look and a prompt that fits', () => {
+test('every scene has a valid look and a full description', () => {
   for (const s of SCENES) {
     assert.ok(LOOKS[s.look], s.id);
-    const p = `${buildPrompt(s, { year: 1999, place: 'x'.repeat(60) })} ${GUARD}`;
-    assert.ok(p.length <= PROMPT_LIMIT, `${s.id} ${p.length}`);
+    const d = describeScene(s, { year: 1999, place: 'Lagos' });
+    assert.ok(d.includes('1999 in Lagos') && d.includes(s.setting) && !d.includes('undefined'), s.id);
   }
 });
 

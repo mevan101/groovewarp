@@ -6,16 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { PUBLIC, LIMITS, allow, visitor, clientIp, owns, claim, sweep, forget, reserve } from './public.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCENES, getScene, pickScene, buildPrompt, describeScene, GUARD, PROMPT_LIMIT } from './eras.js';
+import { SCENES, getScene, pickScene, describeScene } from './eras.js';
 import { lookupSongShared } from './song.js';
 import { probe, SHAPES } from './ffmpeg.js';
 import { transform, MAX_SECONDS } from './pipeline.js';
-import { hasKey as keySet, CENTS_PER_SECOND, MIN_CENTS } from './runway.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DATA = process.env.DATA_DIR || join(ROOT, 'data');
-// Until visitors can pay, a public site must not spend the owner's Runway balance.
-const hasKey = () => keySet() && !PUBLIC;
 const ID = /^[0-9a-f-]{36}$/;
 const jobs = new Map();
 let queue = Promise.resolve(); // one render at a time
@@ -70,22 +67,14 @@ async function startJob(b, sid, ip) {
   if (PUBLIC && b.rights !== true) throw bad('Confirm that you may use this video and song.');
   const files = ids.map((i) => join(DATA, 'uploads', i));
   for (const f of files) await stat(f).catch(() => { throw bad('That upload is gone. Add the file again.', 404); });
-  const ai = b.ai === true;
   const opts = {
-    scene, ai, videos: files.slice(0, -1), song: files.at(-1),
+    scene, videos: files.slice(0, -1), song: files.at(-1),
     shape: Object.hasOwn(SHAPES, b.shape) ? b.shape : 'original',
     seconds: num(b.seconds, 2, MAX_SECONDS, 'Length'),
     songStart: b.songStart == null ? null : num(b.songStart, 0, 36_000, 'Song start'),
     beatsPerCut: [0, 2, 4, 8].includes(b.beatsPerCut) ? b.beatsPerCut : 4,
     originalVolume: num(b.originalVolume ?? 0, 0, 1, 'Original sound'),
   };
-  if (ai) {
-    if (!hasKey()) throw bad('Changing clothes needs a Runway API key. Add RUNWAYML_API_SECRET to .env and restart.');
-    if (b.consent !== true) throw bad('Confirm that everyone in the video is an adult who agreed to this.');
-    const text = String(b.prompt || '').trim() || buildPrompt(scene);
-    opts.promptText = `${text} ${GUARD}`;
-    if (opts.promptText.length > PROMPT_LIMIT) throw bad(`The instructions are ${opts.promptText.length - PROMPT_LIMIT} characters too long.`);
-  }
   if (PUBLIC) {
     if ([...jobs.values()].some((j) => j.sid === sid && j.state === 'working')) throw bad('Your last video is still being made.', 429);
     if (waiting >= LIMITS.queue) throw bad('Too many videos are being made right now. Try again in a few minutes.', 503);
@@ -143,8 +132,7 @@ async function route(req, res) {
     return res.end(await readFile(join(ROOT, 'public', name)));
   }
   if (key === 'GET /api/config') {
-    return json(res, { ai: hasKey(), public: !!PUBLIC, keepMinutes: LIMITS.keepMs / 60_000, centsPerSecond: CENTS_PER_SECOND, minCents: MIN_CENTS, maxSeconds: MAX_SECONDS, maxClips: LIMITS.clips, promptRoom: PROMPT_LIMIT - GUARD.length - 1, guard: GUARD,
-      scenes: SCENES.map(({ match, ...x }) => x) });
+    return json(res, { public: !!PUBLIC, keepMinutes: LIMITS.keepMs / 60_000, maxSeconds: MAX_SECONDS, maxClips: LIMITS.clips, scenes: SCENES.map(({ match, ...x }) => x) });
   }
   if (key === 'POST /api/upload') {
     allow(`upload ${ip}`, LIMITS.uploadsPerHour);
@@ -165,12 +153,12 @@ async function route(req, res) {
     const scene = pickScene(hit.year, hit.genres);
     return json(res, { ...hit, scene: scene.id, matched: !!scene.match });
   }
-  if (key === 'POST /api/prompt') {
+  if (key === 'POST /api/describe') {
     const b = await readJson(req);
     const scene = getScene(b.scene);
     if (!scene) throw bad('Pick a scene first.');
     const want = { year: Number(b.year) || undefined, place: String(b.place || ''), changeSetting: b.changeSetting !== false, changeHair: b.changeHair !== false };
-    return json(res, { prompt: buildPrompt(scene, want), description: describeScene(scene, want) });
+    return json(res, { description: describeScene(scene, want) });
   }
   if (key === 'POST /api/jobs') return json(res, await startJob(await readJson(req), sid, ip), 202);
   const [, kind, id] = /^\/(api\/jobs|result)\/([^/]+)$/.exec(url.pathname) || [];

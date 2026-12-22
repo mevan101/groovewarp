@@ -9,7 +9,6 @@ async function api(path, body) {
   return j;
 }
 const say = (el, text, bad = false) => { el.textContent = text; el.classList.toggle('bad', bad); };
-const isAi = () => $('aiMode').checked;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function refresh() {
@@ -19,23 +18,17 @@ function refresh() {
   $('secOut').textContent = `${secs} seconds`;
   $('origOut').textContent = `${$('orig').value}%`;
   $('origWrap').hidden = $('cut').value !== '0' || state.videos.length > 1;
-  $('aiOptions').hidden = !isAi();
-  const cost = `$${(Math.max(cfg.minCents, Math.ceil(real) * cfg.centsPerSecond) / 100).toFixed(2)}`;
-  $('make').textContent = isAi() ? `Make the video, about ${cost}` : 'Make the video';
-  const over = $('prompt').value.length - cfg.promptRoom;
-  say($('promptHint'), over > 0 ? `${over} characters too long.` : 'Always added: keep faces, bodies and movement as filmed, and keep clothing modest.', over > 0);
   const need = !state.videos.length && !state.song ? 'Add a video and a song to start.' : !state.videos.length ? 'Add a video.' : !state.song ? 'Add the song.'
-    : isAi() && over > 0 ? 'Shorten the instructions.' : isAi() && !$('consent').checked ? 'Tick the box above to confirm everyone agreed.'
     : cfg.public && !$('rights').checked ? 'Confirm that you may use the video and song.' : '';
   $('make').disabled = !!need || state.busy || state.uploads > 0;
   if (!state.busy && !state.uploads) say($('status'), need || (real < secs ? `The video will be ${real.toFixed(1)} seconds, because that's all the video or song you added.` : 'Ready.'));
 }
 
-let promptRun = 0;
-async function writePrompt() {
-  const run = ++promptRun;
-  const { prompt, description } = await api('/api/prompt', { scene: state.scene.id, year: Number($('year').value), place: $('place').value, changeHair: $('changeHair').checked, changeSetting: $('changeSetting').checked });
-  if (run === promptRun) { $('prompt').value = prompt; $('describe').value = description; refresh(); }
+let describeRun = 0;
+async function describe() {
+  const run = ++describeRun;
+  const { description } = await api('/api/describe', { scene: state.scene.id, year: Number($('year').value), place: $('place').value, changeHair: $('changeHair').checked, changeSetting: $('changeSetting').checked });
+  if (run === describeRun) $('describe').value = description;
 }
 
 function showScenes(preferred) {
@@ -60,7 +53,7 @@ function showDetails() {
     return [t, d];
   }));
   refresh();
-  writePrompt().catch((e) => say($('status'), e.message, true));
+  describe().catch((e) => say($('status'), e.message, true));
 }
 
 const latest = {};
@@ -116,7 +109,7 @@ async function make() {
     const { id } = await api('/api/jobs', {
       videos: state.videos.map((v) => v.id), shape: $('shape').value, song: state.song.id, scene: state.scene.id, seconds: Number($('seconds').value),
       beatsPerCut: Number($('cut').value), songStart: start === '' ? null : Number(start), originalVolume: Number($('orig').value) / 100,
-      ai: isAi(), consent: $('consent').checked, rights: $('rights').checked, prompt: $('prompt').value,
+      rights: $('rights').checked,
     });
     let job;
     do {
@@ -148,7 +141,6 @@ if (cfg.public) {
     try { await api('/api/forget', {}); location.reload(); } catch (e) { say($('status'), e.message, true); }
   };
 }
-if (!cfg.ai) { $('aiMode').disabled = true; $('aiNote').textContent = `Changes clothes, hair and setting. ${cfg.public ? 'Coming later.' : 'Needs a Runway API key: see the README.'}`; }
 showScenes('disco-70s');
 for (const k of ['video', 'song']) {
   $(k).onchange = (e) => take(k, e.target.files);
@@ -166,6 +158,5 @@ $('copy').onclick = async () => {
   $('copy').textContent = 'Copied';
   setTimeout(() => { $('copy').textContent = 'Copy description'; }, 2000);
 };
-for (const id of ['place', 'changeHair', 'changeSetting']) $(id).oninput = writePrompt;
-for (const id of ['seconds', 'cut', 'orig', 'prompt', 'consent', 'rights']) $(id).oninput = refresh;
-for (const r of document.querySelectorAll('[name=mode]')) r.onchange = refresh;
+for (const id of ['place', 'changeHair', 'changeSetting']) $(id).oninput = describe;
+for (const id of ['seconds', 'cut', 'orig', 'rights']) $(id).oninput = refresh;

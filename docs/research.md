@@ -17,16 +17,18 @@ Next, in order:
 
 1. Judge the clothing change on 20 real clips, and fix the scenes that look wrong.
 2. Have people from each scene's country and generation check its clothes and hair.
-3. Public clothing change with payments, on a GPU service that allows it.
+3. A "free for visitors" clothing change: once the repository is public, each visitor can open
+   the notebook in their own Colab account.
 4. Phone app, where ML Kit and MediaPipe can run on the device.
 
 ## AI models for changing clothes
+
+Only free models are considered. Paid services such as Runway and Higgsfield are ruled out.
 
 | Model | License | Verdict |
 | --- | --- | --- |
 | [Wan 2.1 VACE 1.3B](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) | Apache 2.0 | Used in the notebook. Small, and repaints only a masked area |
 | [Lucy Edit Dev 5B](https://huggingface.co/decart-ai/Lucy-Edit-Dev) | Non-commercial | Good at clothes, but can't be used in a public product |
-| [Runway Aleph 2.0](https://docs.dev.runwayml.com/guides/pricing/) | Paid API | $0.28 per second. Easiest route, already built in |
 
 Wan 2.1 VACE 14B is the step up in quality and needs a much larger GPU.
 

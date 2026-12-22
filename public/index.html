@@ -36,30 +36,24 @@
     <dl id="details"></dl>
   </section>
 
-  <section aria-labelledby="modeH">
-    <h2 id="modeH">How far back?</h2>
-    <div class="modes">
-      <label><input type="radio" name="mode" value="look" checked><b>Film look only</b><span>Free, runs on your computer. Clothes stay as they are.</span></label>
-      <label><input type="radio" name="mode" value="ai" id="aiMode"><b>Full transformation</b><span id="aiNote">Changes clothes, hair and setting with Runway.</span></label>
-    </div>
-    <div id="aiOptions" hidden>
-      <label>Where the song was big<input id="place" maxlength="60" placeholder="City or country, optional"></label>
-      <div class="checks">
-        <label><input type="checkbox" id="changeHair" checked>Change hairstyles</label>
-        <label><input type="checkbox" id="changeSetting" checked>Change the background</label>
-      </div>
-      <label>Instructions for the restyle<textarea id="prompt" rows="6"></textarea></label>
-      <p class="hint" id="promptHint"></p>
-      <label class="consent"><input type="checkbox" id="consent">Everyone in this video is an adult and agreed to be restyled. I understand the clip is sent to Runway.</label>
-    </div>
+  <section aria-labelledby="clothesH">
+    <h2 id="clothesH">Change the clothes too</h2>
+    <p class="note">Your video always gets the film look of its year. To change clothes, hair and the place as well, run your clip through our free Google Colab notebook first.</p>
     <details>
-      <summary>Change clothes for free with your own Google Colab</summary>
+      <summary>Show me how</summary>
       <ol>
         <li>Open <code>colab/groovewarp.ipynb</code> from this project in Google Colab and pick a GPU.</li>
-        <li>Run it on your clip and paste in the description below.</li>
-        <li>Add the finished clip here and choose "Film look only".</li>
+        <li>Paste in the description below and run it on a clip of adults who agreed.</li>
+        <li>Add the finished clip at the top of this page.</li>
       </ol>
-      <label>Description for this scene<textarea id="describe" rows="4" readonly></textarea></label>
+      <div class="fields">
+        <label>Where the song was big<input id="place" maxlength="60" placeholder="City or country, optional"></label>
+        <div class="checks">
+          <label><input type="checkbox" id="changeHair" checked>Describe the hair</label>
+          <label><input type="checkbox" id="changeSetting" checked>Describe the place</label>
+        </div>
+        <label>Description for this scene<textarea id="describe" rows="5" readonly></textarea></label>
+      </div>
       <button type="button" class="quiet" id="copy">Copy description</button>
     </details>
   </section>

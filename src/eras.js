@@ -271,28 +271,6 @@ export function pickScene(year, genres = []) {
   return pool.reduce((a, b) => (score(b) > score(a) ? b : a));
 }
 
-// Always appended on the server, so editing the prompt in the page can't drop it.
-export const GUARD =
-  "Keep every person's face, identity, age, body, skin tone, expression and movement exactly as filmed, plus the camera move and framing. Clothing stays modest and non-revealing. No text, logos, landmarks or famous people.";
-export const PROMPT_LIMIT = 1000; // Runway's limit for promptText
-
-export function buildPrompt(scene, { year, place = '', changeSetting = true, changeHair = true } = {}) {
-  const when = year || scene.year;
-  const where = place.trim().slice(0, 60);
-  const items = scene.wardrobe.split(', ');
-  const make = (n) => [
-    `Restyle this footage as if filmed in ${when}${where ? ` in ${where}` : ''}.`,
-    `Dress each person ${scene.match ? `like a fan of ${scene.label} at the time` : 'in everyday clothes of the time'}, choosing what suits them from: ${items.slice(0, n).join(', ')}.`,
-    where && `Adapt the clothes to what fans really wore in ${where} then.`,
-    changeHair && `Hairstyles: ${scene.hair}.`,
-    changeSetting && `Change the background to ${scene.setting}, with ${scene.crowd} behind them.`,
-    when < 2000 && 'Remove modern objects such as phones, earbuds and smartwatches.',
-  ].filter(Boolean).join(' ');
-  let n = items.length;
-  while (n > 3 && make(n).length + GUARD.length + 1 > PROMPT_LIMIT) n--;
-  return make(n);
-}
-
 // The open model in the Colab notebook wants a picture described, not an instruction.
 export function describeScene(scene, { year, place = '', changeSetting = true, changeHair = true } = {}) {
   const where = place.trim().slice(0, 60);

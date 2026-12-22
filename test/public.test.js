@@ -12,7 +12,7 @@ const { allow, sweep, LIMITS } = await import('../src/public.js');
 const { lookupSongShared } = await import('../src/song.js');
 mkdirSync(join(data, 'uploads'), { recursive: true });
 writeFileSync(join(data, 'uploads', 'leftover'), 'x');
-const srv = spawn('node', ['src/server.js'], { env: { ...process.env, PORT, DATA_DIR: data, TRUST_PROXY: '1', RUNWAYML_API_SECRET: 'secret' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['src/server.js'], { env: { ...process.env, PORT, DATA_DIR: data, TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
 after(() => srv.kill());
 await new Promise((r) => srv.stdout.once('data', r));
 
@@ -27,11 +27,10 @@ const call = (method, path, { body, cookie, headers = {} } = {}) => new Promise(
 });
 const visit = async () => (await call('GET', '/api/config')).headers['set-cookie'][0].split(';')[0];
 
-test('public site: private files, no paid AI, cleanup', async () => {
+test('public site: private files, cleanup', async () => {
   assert.ok(!readdirSync(join(data, 'uploads')).includes('leftover'));
   const [ann, bob] = [await visit(), await visit()];
   assert.notEqual(ann, bob);
-  assert.equal((await call('GET', '/api/config')).j.ai, false, 'the owner key must stay unused');
   assert.equal((await call('GET', '/', { headers: { host: 'evil.test' } })).status, 403);
   assert.equal((await call('POST', '/api/forget', { body: {}, cookie: ann, headers: { origin: 'https://evil.test' } })).status, 403);
   const v = (await call('POST', '/api/upload?kind=video', { body: readFileSync(video), cookie: ann })).j.id;
@@ -40,7 +39,6 @@ test('public site: private files, no paid AI, cleanup', async () => {
   const go = (b, cookie) => call('POST', '/api/jobs', { body: b, cookie });
   assert.equal((await go(job, bob)).status, 404);
   assert.equal((await go({ ...job, rights: false }, ann)).status, 400);
-  assert.equal((await go({ ...job, ai: true, consent: true }, ann)).status, 400);
   const { j: { id } } = await go(job, ann);
   assert.equal((await go(job, ann)).status, 429, 'one at a time per visitor');
   let st;
