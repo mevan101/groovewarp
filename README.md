@@ -19,7 +19,7 @@ Nothing. There are no paid services and no keys to add.
 | Step | What changes | Runs on |
 | --- | --- | --- |
 | The app | Colour, grain, tape or film texture, cuts, shape, song | Your computer, with ffmpeg |
-| [The Colab notebook](https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb), optional, before the app | Clothes, hair and background, at 480p | Your own Google Colab GPU |
+| [The Colab notebook](https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb), optional, before the app | Clothes, hair and background, up to 480p | Your own Google Colab GPU (the free T4 is the target) |
 
 ## Put it online
 
