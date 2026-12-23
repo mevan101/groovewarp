@@ -200,9 +200,8 @@ export function drawPlace(canvas, name, beat = 0) {
 }
 
 // Drawn at half size on purpose: a slightly soft background makes people stand out, as in a real lens.
-export async function placePicture(w, h, name, beat) {
+export function placePicture(w, h, name, beat) {
   const c = Object.assign(document.createElement('canvas'), { width: Math.round(w / 2), height: Math.round(h / 2) });
   drawPlace(c, name, beat);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  return new Uint8Array(await blob.arrayBuffer());
+  return c;
 }

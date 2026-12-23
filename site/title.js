@@ -2,12 +2,12 @@
 // means any alphabet works.
 export const FONT = { silent: 'Limelight', technicolor: 'Shrikhand', sixties: 'Shrikhand', seventies: 'Shrikhand', vhs: 'VT323', camcorder: 'VT323', digicam: 'VT323', filtered: 'Archivo Black', clean: 'Archivo Black' };
 
-export async function drawTitle(w, h, look, year, song = '', low = false) {
+export const loadTitle = (look, year) => document.fonts.load(`100px "${FONT[look]}"`, String(year));
+export function drawTitle(w, h, look, year, song = '', low = false) {
   const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
   const g = c.getContext('2d');
   const big = Math.min(w, h) * (FONT[look] === 'VT323' ? 0.26 : 0.19);
   const font = (size) => `${size}px "${FONT[look]}", sans-serif`;
-  await document.fonts.load(font(big), String(year));
   g.textAlign = 'center';
   g.fillStyle = look === 'seventies' ? '#ffd27a' : '#fff8e7';
   g.shadowColor = 'rgba(0,0,0,.75)';
@@ -23,6 +23,5 @@ export async function drawTitle(w, h, look, year, song = '', low = false) {
     g.font = font(size);
     g.fillText(song, w / 2, y + big * 0.55);
   }
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  return new Uint8Array(await blob.arrayBuffer());
+  return c;
 }

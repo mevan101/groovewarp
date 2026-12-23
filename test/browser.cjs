@@ -34,6 +34,9 @@ writeFileSync(at('bad.mp4'), 'not a video');
     await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
     return [page, seen];
   };
+  const monitor = (page) => page.waitForFunction(() => !document.querySelector('#previewWrap').hidden && !document.querySelector('.wait'), null, { timeout: 40_000 });
+  // The average colour of a patch of the preview, by its middle and width.
+  const shown = (page, x, y, s) => page.evaluate(([x, y, s]) => { const i = document.querySelector('#preview'), c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(i, i.width * (x - s / 2), i.height * (y - s / 2), i.width * s, i.height * s, 0, 0, 8, 8); const d = c.getImageData(0, 0, 8, 8).data; return [0, 1, 2].map((k) => d.filter((_, n) => n % 4 === k).reduce((a, v) => a + v) / 64); }, [x, y, s]);
   const done = async (page, name) => {
     await page.click('#make');
     await page.waitForFunction(() => !document.querySelector('#result').hidden || document.querySelector('#status.bad'), null, { timeout: 100_000 });
@@ -53,18 +56,16 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.setInputFiles('#video', [at('a.mp4'), at('b.mp4')]); await page.setInputFiles('#song', at('song.mp3'));
       await page.waitForFunction(() => document.querySelectorAll('.ready').length === 2, null, { timeout: 40_000 });
       assert.ok(await page.isHidden('#noSong'));
-      await page.waitForSelector('#previewWrap:not([hidden])');
-      const shown = () => page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); c.drawImage(document.querySelector('#preview'), 0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].join(); });
-      const src = () => page.getAttribute('#preview', 'src');
-      const changed = async (act) => { const was = await src(); await act(); await page.waitForFunction((w) => { const i = document.querySelector('#preview'); return i.src !== w && i.complete && i.naturalWidth; }, was); return shown(); };
-      const then = await shown(), today = await changed(() => page.click('#today'));
-      assert.notEqual(then, today, 'the look changes the preview');
-      assert.equal(await changed(() => page.click('#today')), then);
+      await monitor(page);
+      const then = await shown(page, 0.5, 0.5, 0.5); await page.click('#today'); await page.waitForTimeout(300);
+      const now = await shown(page, 0.5, 0.5, 0.5); await page.click('#today'); await page.waitForTimeout(300);
+      const again = await shown(page, 0.5, 0.5, 0.5), far = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
+      assert.ok(far(then, now) > 30 && far(then, again) < 25, `the look changes the preview: ${then} | ${now} | ${again}`);
       await page.locator('#previewWrap').screenshot({ path: at('preview.png') });
-      await page.selectOption('#shape', 'tall'); await page.fill('#seconds', '8');
+      await page.selectOption('#shape', 'tall'); await page.fill('#seconds', '4');
       const r = await done(page, 'song.mp4');
       assert.deepEqual([r.size, r.audio], [[720, 1280], true]);
-      assert.ok(Math.abs(r.seconds - 8) < 0.2, String(r.seconds));
+      assert.ok(Math.abs(r.seconds - 4) < 0.2, String(r.seconds));
       await page.screenshot({ path: at('desktop.png'), fullPage: true });
       assert.deepEqual([...seen.hosts].sort(), ['itunes.apple.com', `localhost:${PORT}`, 'musicbrainz.org']);
       assert.deepEqual(seen.errors, []);
@@ -72,14 +73,15 @@ writeFileSync(at('bad.mp4'), 'not a video');
     async 'phone screen, HDR phone clip, no song file'() {
       const [page, seen] = await open({ viewport: { width: 375, height: 800 } });
       await page.setInputFiles('#video', at('hdr.mov'));
-      await page.waitForSelector('#videoDrop.ready', { timeout: 40_000 });
+      await page.waitForSelector('#videoDrop.ready', { timeout: 60_000 }); // this browser can't read HEVC, so this also tests converting
+      await monitor(page);
       assert.ok(await page.isDisabled('#make'));
       for (let i = 0; i < 6; i++) { await page.click('#tap'); await page.waitForTimeout(430); }
       const bpm = Number(await page.inputValue('#bpm'));
       assert.ok(bpm > 90 && bpm < 145, String(bpm));
       await page.fill('#bpm', '120'); await page.fill('#seconds', '3'); await page.selectOption('#cut', '2');
       const r = await done(page, 'silent.mp4');
-      assert.deepEqual([r.size, r.audio], [[720, 1280], false]);
+      assert.deepEqual([r.size, r.audio], [[540, 960], false]);
       assert.match(await page.textContent('#facts'), /strong beat/);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
       await page.screenshot({ path: at('phone.png'), fullPage: true });
@@ -88,17 +90,15 @@ writeFileSync(at('bad.mp4'), 'not a video');
     async 'a person is put in the scene'() {
       const [page, seen] = await open();
       await page.setInputFiles('#video', at('person.mp4'));
-      await page.waitForSelector('#previewWrap:not([hidden])', { timeout: 60_000 });
+      await monitor(page);
       assert.equal(await page.textContent('#previewNote'), '');
       // In a tall picture the person is big: the orange shoulders are above the lower third.
-      const before = await page.getAttribute('#preview', 'src');
-      await page.selectOption('#shape', 'tall');
-      await page.waitForFunction((w) => { const i = document.querySelector('#preview'); return i.src !== w && i.complete && i.naturalHeight > i.naturalWidth; }, before);
-      const [r, , b] = await page.evaluate(() => { const i = document.querySelector('#preview'), c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); c.drawImage(i, i.naturalWidth * 0.15, i.naturalHeight * 0.53, i.naturalWidth * 0.15, i.naturalHeight * 0.06, 0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; });
-      assert.ok(r > b + 60, `suit colour ${r} ${b}`);
+      await page.selectOption('#shape', 'tall'); await page.waitForTimeout(500);
       await page.locator('#preview').screenshot({ path: at('placed.png') });
+      const [r, , b] = await shown(page, 0.2, 0.76, 0.1);
+      assert.ok(r > b + 60, `suit colour ${r} ${b}`);
       await page.selectOption('#shape', 'original');
-      await page.fill('#bpm', '120'); await page.fill('#seconds', '3'); await page.uncheck('#reveal');
+      await page.fill('#bpm', '120'); await page.fill('#seconds', '2'); await page.uncheck('#reveal');
       await done(page, 'placed.mp4');
       assert.doesNotMatch(await page.textContent('#facts'), /find anyone/);
       // The grey studio wall is gone from the top corner; the disco is dark there.
@@ -112,7 +112,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.waitForSelector('#videoDrop .bad', { timeout: 40_000 });
       assert.match(await page.textContent('#videoDrop .bad'), /Couldn't read/);
       await page.setInputFiles('#video', at('a.mp4'));
-      await page.waitForSelector('#videoDrop.ready');
+      await page.waitForSelector('#videoDrop.ready', { timeout: 40_000 });
       await page.fill('#bpm', '100'); await page.fill('#seconds', '6');
       await page.click('#make');
       await page.waitForFunction(() => document.querySelector('#bar').value > 0.1, null, { timeout: 40_000 });

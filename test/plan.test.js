@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, titleLow, whereabouts } from '../site/lib/plan.js';
+import { click, dir, ff, pcm } from './helpers.js';
+
+const base = { durations: [14], seconds: 8, beatsPerCut: 4, reveal: false };
+
+test('a song sets the tempo, the cuts and where it starts', async () => {
+  const f = join(dir, 'song.wav'); ff('-f', 'lavfi', '-i', click(112, 0.2), f);
+  const sound = pcm(f), p = await makePlan({ ...base, song: {}, mono: async () => sound });
+  assert.ok(Math.abs(p.bpm - 112) < 1 && p.count >= 3, `${p.bpm} ${p.count}`);
+  assert.equal(p.duration, 8);
+  assert.ok(p.beats[0] < 0.02, 'starts on a beat');
+  await assert.rejects(makePlan({ ...base, song: {}, mono: async () => sound.subarray(0, 22050) }), /song needs/);
+});
+
+test('without a song the tapped tempo does it', async () => {
+  const p = await makePlan({ ...base, bpm: 120 });
+  assert.deepEqual([p.count, p.songStart, p.duration], [4, null, 8]);
+  await assert.rejects(makePlan(base), /tempo/);
+  await assert.rejects(makePlan({ ...base, bpm: 120, durations: [1.5] }), /2 seconds/);
+  assert.equal((await makePlan({ ...base, bpm: 120, seconds: 600, durations: [300] })).duration, 60);
+});
+
+test('starts as today, then goes back on a beat with a flash and the title', async () => {
+  const p = await makePlan({ ...base, bpm: 120, reveal: true });
+  assert.equal(p.revealAt, 2);
+  assert.equal(pickReveal(3, [], 4), 3 * 0.35);
+  const before = momentAt(p, 1.9), at = momentAt(p, 2), after = momentAt(p, 3), late = momentAt(p, 6.5);
+  assert.deepEqual([before.old, before.title, before.white], [false, 0, 0]);
+  assert.deepEqual([at.old, at.white > 0.9], [true, true]);
+  assert.deepEqual([after.title, after.white, late.title], [1, 0, 0]);
+});
+
+test('the lights swap on every beat', async () => {
+  const p = await makePlan({ ...base, bpm: 60 });
+  assert.deepEqual([0.5, 1.5, 2.5, 3.5].map((t) => momentAt(p, t).beat), [0, 1, 0, 1]);
+  assert.ok(momentAt(p, 2).pulse > 0.99 && momentAt(p, 2.9).pulse < 0.05);
+});
+
+test('people keep their size in the same shape and fill a new one', () => {
+  const box = { x0: 0.4, x1: 0.6, y0: 0.2, y1: 1 };
+  assert.deepEqual(standIn([1280, 720], [1280, 720], box), { w: 1280, h: 720, x: 0, y: 0 });
+  const p = standIn([720, 1280], [1280, 720], box);
+  assert.equal(p.y + p.h, 1280);
+  assert.ok(p.x + box.x0 * p.w >= 0 && p.x + box.x1 * p.w <= 720, 'nobody is cut off');
+  assert.ok(p.h > 720);
+  assert.equal(standIn([720, 1280], [1280, 720], { ...box, y0: 0 }).h, 1280, 'a close-up fills the height');
+  assert.equal(whereabouts(new Uint8Array(100), [10, 10]), null);
+  const m = new Uint8Array(100); for (const i of [44, 45, 54, 55]) m[i] = 255;
+  assert.deepEqual(whereabouts(m, [10, 10]), { x0: 0.4, x1: 0.6, y0: 0.4, y1: 0.6 });
+  assert.equal(titleLow([1280, 720], [1280, 720], { ...box, y0: 0.05 }), true);
+  assert.equal(titleLow([1280, 720], [1280, 720], null), false);
+});
+
+test('pictures that keep their background are never cropped', () => {
+  assert.deepEqual(fitSize([3840, 2160]), [1280, 720]);
+  assert.deepEqual(fitSize([101, 77]), [102, 78]);
+  const b = fitBox([720, 1280], [1280, 720]);
+  assert.deepEqual([b.w, Math.round(b.h), Math.round(b.y)], [720, 405, 438]);
+});

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Groovewarp</title>
 <meta name="description" content="Pick a song and take your video back to its time. Free, no account, no watermark, and your video stays on your device.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://musicbrainz.org https://itunes.apple.com; img-src 'self' blob: data:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://musicbrainz.org https://itunes.apple.com; img-src 'self' blob: data:; media-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#140920">
 <link rel="manifest" href="manifest.json">
@@ -36,9 +36,10 @@
 </header>
 
 <main class="wrap">
+  <div class="work">
   <div class="monitor">
     <figure id="previewWrap" hidden>
-      <img id="preview" alt="">
+      <canvas id="preview" role="img" aria-label="A moment from your video"></canvas>
       <figcaption><button type="button" class="quiet" id="today" aria-pressed="false">Show today</button><span id="previewNote" role="status"></span></figcaption>
     </figure>
     <label class="drop big" id="videoDrop"><input type="file" id="video" accept="video/*" multiple><b>Add your videos</b><span>One or several, from 2 seconds long. Clips of people work best, with the whole head in the picture.</span></label>
@@ -100,6 +101,8 @@
       </div>
       <button type="button" class="quiet" id="copy">Copy description</button>
   </details>
+  </div>
+
   </div>
 
   <section id="result" hidden>

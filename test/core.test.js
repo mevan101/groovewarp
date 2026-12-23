@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { SCENES, describeScene, pickScene } from '../site/lib/eras.js';
 import { LOOKS } from '../site/lib/looks.js';
 import { findBeats, RATE } from '../site/lib/beats.js';
-import { planCuts, planShots } from '../site/lib/render.js';
+import { planCuts, planShots } from '../site/lib/plan.js';
 import { lookupSong } from '../site/lib/song.js';
 import { dir, ff, click, pcm } from './helpers.js';
 

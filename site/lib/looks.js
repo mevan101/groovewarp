@@ -1,14 +1,15 @@
-// How footage from each period looked. These are plain ffmpeg filters: free, local, and they
-// never change what people are wearing.
-const grain = (n) => `noise=alls=${n}:allf=t`;
+// How footage from each period looked, as numbers for the renderer in stage.js.
+// lift/top: how grey black gets and how dim white gets. dark/mid/light: colour added to the shadows, middle and highlights.
+// lines: scan lines. shift: colour bleeding sideways, in thousandths of the width. mono: 1 is black and white.
+const look = (o) => ({ sat: 1, contrast: 1, lift: 0, top: 1, dark: [0, 0, 0], mid: [0, 0, 0], light: [0, 0, 0], blur: 0, grain: 0, edge: 0, lines: 0, shift: 0, flicker: 0, mono: 0, ...o });
 export const LOOKS = {
-  silent: ['hue=s=0', 'curves=all=0/0.05 0.25/0.18 0.75/0.85 1/0.95', 'colorbalance=rs=.06:bs=-.08:rm=.05:bm=-.06', 'gblur=sigma=0.7', grain(18), "eq=eval=frame:brightness='0.018*sin(n*2.1)+0.012*sin(n*5.3)'", 'vignette=PI/4'],
-  technicolor: ['eq=saturation=1.45:contrast=1.1', 'colorbalance=rs=.05:rm=.07:gm=-.02:bh=-.08', 'gblur=sigma=0.5', grain(8), 'vignette=PI/5'],
-  sixties: ['curves=all=0/0.08 0.5/0.52 1/0.94', 'colorbalance=rm=.06:gm=.03:bm=-.09:bs=.04', 'eq=saturation=1.15', 'gblur=sigma=0.5', grain(12), 'vignette=PI/5'],
-  seventies: ['curves=all=0/0.09 0.5/0.53 1/0.93', 'colorbalance=rs=.08:rm=.11:gm=.03:bm=-.12:bh=-.14', 'eq=saturation=1.1', 'gblur=sigma=0.7', grain(14), 'vignette=PI/4.5'],
-  vhs: ['eq=saturation=1.4:contrast=1.06', 'gblur=sigma=1.5:sigmaV=0.3', 'chromashift=cbh=5:crh=-5', 'rgbashift=rh=2:bh=-2', grain(12), 'drawgrid=w=iw+2:h=4:t=1:c=black@0.16'],
-  camcorder: ['eq=saturation=0.92:contrast=1.08:brightness=0.02', 'colorbalance=gm=.03:bm=.04:rs=-.02', 'gblur=sigma=0.9:sigmaV=0.3', 'chromashift=cbh=2:crh=-2', grain(9), 'drawgrid=w=iw+2:h=4:t=1:c=black@0.07'],
-  digicam: ['eq=saturation=1.2:contrast=1.15:brightness=0.04', 'colorbalance=bm=.07:bh=.05', 'unsharp=5:5:1.1', grain(7)],
-  filtered: ['curves=all=0/0.1 0.5/0.54 1/0.95', 'colorbalance=rh=.07:bs=.07:bh=-.05', 'eq=saturation=1.08', 'vignette=PI/6'],
-  clean: ['eq=saturation=1.06:contrast=1.03'],
+  silent: look({ mono: 1, contrast: 1.22, lift: 0.03, top: 0.96, dark: [0.04, 0.01, -0.04], mid: [0.05, 0.015, -0.05], blur: 0.7, grain: 0.13, edge: 0.6, flicker: 0.05 }),
+  technicolor: look({ sat: 1.4, contrast: 1.1, dark: [0.02, 0, 0.02], mid: [0.03, -0.005, -0.01], light: [0.02, 0.01, -0.05], blur: 0.35, grain: 0.05, edge: 0.35 }),
+  sixties: look({ sat: 1.15, lift: 0.05, top: 0.97, dark: [0, 0.01, 0.03], mid: [0.035, 0.015, -0.05], blur: 0.4, grain: 0.07, edge: 0.4 }),
+  seventies: look({ sat: 1.12, contrast: 1.04, lift: 0.045, top: 0.98, dark: [0.03, 0, 0], mid: [0.05, 0.015, -0.05], light: [0.03, 0.01, -0.09], blur: 0.5, grain: 0.075, edge: 0.45 }),
+  vhs: look({ sat: 1.35, contrast: 1.06, blur: 1.1, grain: 0.07, lines: 0.16, shift: 3.2, edge: 0.15 }),
+  camcorder: look({ sat: 0.95, contrast: 1.08, mid: [0, 0.015, 0.02], blur: 0.7, grain: 0.05, lines: 0.07, shift: 1.3, edge: 0.1 }),
+  digicam: look({ sat: 1.2, contrast: 1.16, mid: [0, 0, 0.03], light: [0, 0, 0.02], blur: -0.6, grain: 0.035 }),
+  filtered: look({ sat: 1.08, lift: 0.07, top: 0.97, dark: [0, 0, 0.04], light: [0.04, 0.01, -0.03], edge: 0.3, grain: 0.015 }),
+  clean: look({ sat: 1.06, contrast: 1.03 }),
 };

@@ -18,10 +18,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Ave
 .brand { margin: 0 0 34px; font: 26px/1 Shrikhand, serif; color: var(--lamp); }
 h1 { font-size: clamp(30px, 5vw, 50px); line-height: 1.08; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
 .promise { margin: 10px 0 24px; }
-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 36px 44px; padding-block: 34px 72px; align-items: start; }
+main { display: grid; gap: 40px; padding-block: 34px 72px; }
+.work { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 30px 44px; align-items: start; }
 .monitor { position: sticky; top: 20px; display: grid; gap: 14px; }
 .controls { display: grid; gap: 26px; min-width: 0; }
-#result, footer { grid-column: 1 / -1; }
 #result { scroll-margin-top: 20px; }
 h2 { font-size: 20px; margin: 0 0 14px; }
 label { display: grid; gap: 6px; font-weight: 600; min-width: 0; }
@@ -58,7 +58,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--lamp); width: 20px
 .scenes label:has(:checked) { background: var(--lamp); border-color: var(--lamp); color: var(--bg); }
 .scenes label:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
 figure { margin: 0; }
-#preview { display: block; max-width: 100%; height: auto; max-height: 68vh; width: auto; margin: 0 auto; border-radius: 10px; background: #000; }
+#preview { display: block; max-width: 100%; transition: opacity .2s; height: auto; max-height: 68vh; width: auto; margin: 0 auto; border-radius: 10px; background: #000; }
 figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; color: var(--soft); }
 dl { display: grid; grid-template-columns: 90px 1fr; gap: 8px 14px; margin: 0; }
 dt { color: var(--soft); } dd { margin: 0; }
@@ -95,7 +95,7 @@ a:not(.button) { color: var(--lamp); font-weight: 700; }
 footer { border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center; }
 footer p { margin: 0; color: var(--soft); flex: 1 1 300px; }
 @media (max-width: 860px) {
-  main { grid-template-columns: minmax(0, 1fr); }
+  .work { grid-template-columns: minmax(0, 1fr); }
   .monitor { position: static; }
 }
 @media (max-width: 600px) {
@@ -111,3 +111,4 @@ footer p { margin: 0; color: var(--soft); flex: 1 1 300px; }
   .ticks span:nth-child(even) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .art canvas { transition: none; } }
+.wait #preview { opacity: .25; }

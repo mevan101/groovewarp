@@ -19,7 +19,9 @@
     "@fontsource/archivo-black": "^5.0.0",
     "@fontsource/limelight": "^5.0.0",
     "@fontsource/shrikhand": "^5.0.0",
-    "@fontsource/vt323": "^5.0.0"
+    "@fontsource/vt323": "^5.0.0",
+    "@mediabunny/aac-encoder": "1.66.8",
+    "mediabunny": "1.66.8"
   },
   "devDependencies": {
     "@mediapipe/selfie_segmentation": "0.1.1675465747"

@@ -1,14 +1,14 @@
 import { SCENES, pickScene, describeScene } from './lib/eras.js';
 import { lookupSong } from './lib/song.js';
-import { MAX_CLIPS } from './lib/pipeline.js';
-import { look, render, cancel, openPreview, preview } from './browser.js';
-import { drawTitle, FONT } from './title.js';
+import { MAX_CLIPS } from './lib/plan.js';
+import { open, close, hear, render, cancel, missing, Preview } from './engine.js';
+import { drawTitle, loadTitle, FONT } from './title.js';
 import { drawPlace, placeFor, placePicture, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { videos: [], song: null, scene: null, busy: false, uploads: 0 };
 // Seconds of work for each second of video, learned from the last one made on this device.
-let pace = Number(localStorage.getItem('pace')) || 3;
+let pace = Number(localStorage.getItem('speed')) || 2;
 
 const say = (el, text, bad = false) => { el.textContent = text; el.classList.toggle('bad', bad); };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -30,38 +30,44 @@ function refresh() {
   say($('status'), need || `${real < secs ? `The video will be ${real.toFixed(1)} seconds, because that's all the video or song you added. ` : ''}This takes roughly ${wait === 1 ? 'a minute' : `${wait} minutes`}, longer on a phone.`);
 }
 
-// Only the newest request matters: turning the dial asks for many.
-let wanted = null, drawing = false;
+let monitor = null;
+const placeFrom = (name) => name && { key: name, draw: (w, h, beat) => placePicture(w, h, name, beat) };
 async function showPreview() {
-  if (!state.videos.length) { $('previewWrap').hidden = true; return; }
-  const today = $('today').getAttribute('aria-pressed') === 'true', scene = state.scene;
-  const place = placeName(), year = $('year').value;
-  wanted = today ? { shape: $('shape').value } : { look: scene.look, year, shape: $('shape').value, caption: titleMaker(), place: place && ((w, h, beat) => placePicture(w, h, place, beat)) };
-  if (drawing) return;
-  drawing = true;
-  try {
-    while (wanted) {
-      const { year, ...ask } = wanted;
-      if (ask.place) say($('previewNote'), 'Finding the people');
-      wanted = null;
-      const got = await preview(ask).catch((e) => { if (!ask.place) throw e; say($('previewNote'), e.message, true); return preview({ ...ask, place: null }).then((g) => ({ ...g, told: true })); });
-      if (!got || !state.videos.length) break;
-      const old = $('preview').src;
-      Object.assign($('preview'), { src: got.url, width: got.size[0], height: got.size[1], alt: year ? `A moment from your video as it would look in ${year}` : 'A moment from your video as it is today' });
-      if (old) URL.revokeObjectURL(old);
-      if (!got.told) say($('previewNote'), got.nobody ? "Couldn't find anyone in this moment, so it keeps its own background." : '');
-      $('previewWrap').hidden = false;
-    }
-  } catch { $('previewWrap').hidden = true; } // only an extra: making the video still works
-  finally { drawing = false; }
+  if (!monitor?.ready) return;
+  const today = $('today').getAttribute('aria-pressed') === 'true', scene = state.scene, place = placeFrom(placeName()), caption = titleMaker(), year = $('year').value;
+  await loadTitle(scene.look, year);
+  if (scene !== state.scene || !monitor?.ready) return;
+  monitor.show({ scene, place, shape: $('shape').value, caption, today, bpm: Number($('bpm').value) || 100 });
+  $('preview').setAttribute('aria-label', today ? 'A moment from your video as it is today' : `A moment from your video as it would look in ${year}`);
+  say($('previewNote'), !place ? '' : monitor.error ? monitor.error.message : monitor.box ? '' : "Couldn't find anyone in this video, so it keeps its own background.", !!monitor.error);
 }
+async function openPreview(clip) {
+  $('previewWrap').hidden = false;
+  $('previewWrap').classList.add('wait');
+  say($('previewNote'), 'Finding the people');
+  try {
+    monitor ||= new Preview($('preview'));
+    if (!await monitor.open(clip)) return;
+    $('previewWrap').classList.remove('wait');
+    await showPreview();
+  } catch (e) { say($('previewNote'), e.message, true); }
+}
+// The lights and the grain move, unless the visitor asked for less movement.
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let next = 0;
+if (!still) requestAnimationFrame(function step(now) {
+  requestAnimationFrame(step);
+  if (now < next || document.hidden || state.busy || state.uploads || $('previewWrap').hidden) return;
+  // A slow device gets fewer pictures a second, so the page stays quick to the touch.
+  next = now + Math.max(38, 6 * (monitor?.tick(now / 1000) || 0));
+});
 
 // The place to put people in, or null to leave them where they were filmed.
 const placeName = () => ({ scene: placeFor(state.scene), own: null })[$('where').value] ?? (PLACE_LABELS[$('where').value] ? $('where').value : null);
 function titleMaker() {
   const kind = $('titleKind').value, look = state.scene.look, year = $('year').value;
   const songName = [$('title').value.trim(), $('artist').value.trim()].filter(Boolean).join(' by ');
-  return kind === 'none' ? null : (w, h, low) => drawTitle(w, h, look, year, kind === 'song' ? songName : '', low);
+  return kind === 'none' ? null : { key: [look, year, kind, songName].join('|'), draw: (w, h, low) => drawTitle(w, h, look, year, kind === 'song' ? songName : '', low) };
 }
 
 // The whole page moves to the place and time on the dial.
@@ -119,24 +125,25 @@ async function take(kind, list) {
   const run = (latest[kind] = {});
   const drop = $(`${kind}Drop`), note = drop.querySelector('span');
   state.uploads++;
-  if (kind === 'song') state.song = null; else state.videos = [];
+  if (kind === 'song') { close(state.song); state.song = null; } else { state.videos.forEach(close); state.videos = []; if (monitor) monitor.ready = false; $('previewWrap').hidden = true; }
   drop.classList.remove('ready');
   drop.querySelector('b').textContent = files.length > 1 ? `${files.length} videos` : files[0].name;
-  say(note, 'Reading the file. The first time takes a little longer.');
+  say(note, 'Reading the file');
   refresh();
   try {
     const done = [];
     for (const [i, file] of files.entries()) {
       if (files.length > 1) say(note, `Reading ${i + 1} of ${files.length}`);
-      const got = await look(file).catch((e) => { throw new Error(files.length > 1 ? `${file.name}: ${e.message}` : e.message); });
-      if (run !== latest[kind]) return;
+      const got = await open(file, (t) => say(note, t), kind).catch((e) => { throw new Error(files.length > 1 ? `${file.name}: ${e.message}` : e.message); });
+      if (run !== latest[kind]) { close(got); return; }
       if (kind === 'song' ? !got.hasAudio : !got.hasVideo) throw new Error(kind === 'song' ? 'No sound found in that file.' : `${file.name} isn't a video.`);
       if (kind === 'video' && got.duration < 2) throw new Error(`${file.name} is shorter than 2 seconds.`);
-      done.push({ ...got, file });
+      if (kind === 'song') { say(note, 'Listening to it'); await hear(got); got.duration = got.sound.duration; }
+      done.push(got);
     }
     const j = done[0];
     if (kind === 'song') state.song = j;
-    else { state.videos = done; openPreview(j.file, j).then(showPreview).catch(() => {}); }
+    else { state.videos = done; openPreview(j); }
     drop.classList.add('ready');
     say(note, clock(done.reduce((t, d) => t + d.duration, 0)) + (kind === 'video' && list.length > files.length ? `, using the first ${files.length}` : ''));
     if (kind === 'song' && !$('title').value && j.tags.title) {
@@ -165,8 +172,8 @@ async function findSong() {
 }
 
 const taps = [];
-function tapBeat() {
-  const now = performance.now();
+function tapBeat(e) {
+  const now = e.timeStamp; // when the finger landed, even if the page was busy
   if (taps.length && now - taps.at(-1) > 2000) taps.length = 0;
   taps.push(now);
   if (taps.length > 16) taps.shift();
@@ -186,18 +193,19 @@ async function make() {
   const began = performance.now();
   try {
     const start = $('songStart').value, scene = state.scene, place = placeName();
+    await loadTitle(scene.look, year);
     const r = await render({
-      videos: state.videos.map((v) => v.file), song: state.song?.file, bpm: Number($('bpm').value), silent: $('sound').value === 'later',
-      shape: $('shape').value, look: scene.look, seconds: Number($('seconds').value), beatsPerCut: Number($('cut').value),
+      clips: state.videos, song: state.song, scene, bpm: Number($('bpm').value), silent: $('sound').value === 'later',
+      shape: $('shape').value, seconds: Number($('seconds').value), beatsPerCut: Number($('cut').value),
       songStart: start === '' ? null : Number(start), originalVolume: Number($('orig').value) / 100, reveal: $('reveal').checked,
-      caption: titleMaker(), place: place && ((w, h, beat) => placePicture(w, h, place, beat)),
+      caption: titleMaker(), place: placeFrom(place),
     }, (text, part) => { if (!stopped) { say($('status'), text); $('bar').value = part; } });
     pace = (performance.now() - began) / 1000 / r.duration;
-    localStorage.setItem('pace', pace.toFixed(2));
+    localStorage.setItem('speed', pace.toFixed(2));
     if ($('player').src) URL.revokeObjectURL($('player').src);
     $('player').src = $('save').href = URL.createObjectURL(r.file);
     const silent = !state.song || $('sound').value === 'later';
-    say($('facts'), [r.bpm && `${Math.round(r.bpm)} beats per minute`, r.cuts > 1 && `${r.cuts} shots`, !silent && `song from ${clock(r.songStart)}`].filter(Boolean).join(', ')
+    say($('facts'), [r.bpm && `${Math.round(r.bpm)} beats per minute`, r.count > 1 && `${r.count} shots`, !silent && `song from ${clock(r.songStart)}`].filter(Boolean).join(', ')
       + (silent ? `. The video starts on a beat, so start the song ${r.songStart == null ? 'on a strong beat' : `at ${clock(r.songStart)}.${Math.floor((r.songStart % 1) * 10)}`} in the other app.` : '.')
       + (place && !r.placed ? " Couldn't find anyone in your video, so it keeps its own background." : ''));
     $('share').hidden = !navigator.canShare?.({ files: [r.file] });
@@ -222,9 +230,10 @@ $('ticks').replaceChildren(...[1920, 1940, 1960, 1980, 2000, 2020].map((y) => {
 }));
 $('where').append(new Option('', 'scene'), new Option('Where I filmed them', 'own'), ...PLACE_NAMES.map((n) => new Option(PLACE_LABELS[n][0].toUpperCase() + PLACE_LABELS[n].slice(1), n)));
 showScenes('disco-70s');
+if (missing()) say($('status'), missing(), true);
 new ResizeObserver(dress).observe($('hero'));
 // The lights change on the beat, unless the visitor asked for less movement.
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (!document.hidden && !state.busy) document.querySelector('.art').classList.toggle('off'); }, 900);
+if (!still) setInterval(() => { if (!document.hidden && !state.busy) document.querySelector('.art').classList.toggle('off'); }, 900);
 for (const k of ['video', 'song']) {
   $(k).onchange = (e) => take(k, e.target.files);
   if ($(k).files.length) take(k, $(k).files); // chosen before the page had finished loading

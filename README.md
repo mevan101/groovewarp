@@ -42,24 +42,26 @@ afterwards. Use it only on videos of adults who agreed.
 
 - `site/`: the whole website
   - `lib/eras.js`: 80 scenes with their clothes, hair, places and crowds
-  - `lib/looks.js`: the film look for each period
+  - `lib/looks.js`: the film look for each period, as numbers
   - `lib/beats.js`: tempo and beat finding
   - `lib/song.js`: release year and genre from MusicBrainz and iTunes
-  - `lib/render.js`, `lib/pipeline.js`: cutting, titles and the final video
+  - `lib/plan.js`: which moments to use, the cuts and where people stand
+  - `stage.js`: draws every picture on the graphics chip
+  - `engine.js`: reads the files and saves the finished video with the browser's own video tools
   - `backdrops.js`: the twelve places, drawn in code
   - `people.js`: finds people with Google's MediaPipe
-  - `browser.js`: runs ffmpeg in the page
+  - `convert.js`: turns files the browser can't read into ones it can, with ffmpeg
 - `colab/groovewarp.ipynb`: the clothing change
 - `docs/research.md`: market, hosting, models, licenses and what to do next
 
-`npm test` checks the rendering with the ffmpeg on your computer. `npm run build && npm run test:browser`
+`npm test` checks the planning, beats, songs and scenes, and needs ffmpeg. `npm run build && npm run test:browser`
 makes real videos in Chromium and needs Playwright.
 
 ## Limits
 
 - Finding people works best with one to a few people fairly close to the camera. Things they hold can disappear, and edges can be rough around hair and fast moves.
 - The Colab notebook has not been run on real footage yet.
-- A video takes about two to four times its own length to make on a laptop with 4 cores, and longer on a phone. Keep the page open.
+- Speed depends on the graphics chip. Keep the page open while it works.
 - It was tested in Chromium only, not yet in Safari, Firefox or on a real phone.
 - Videos are 60 seconds and 720p at most, and the song should keep a steady tempo.
 - The song databases are sometimes busy, and some songs come back with a reissue date. The year can be set by hand.
