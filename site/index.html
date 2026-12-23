@@ -28,10 +28,10 @@
     <h1>Step into the year of your song</h1>
     <div class="screen" id="previewWrap">
       <canvas id="preview" width="1000" height="562" role="img" aria-label="A dancer in the scene you picked"></canvas>
-      <label class="drop" id="videoDrop"><input type="file" id="video" accept="video/*" multiple><b>Add your videos</b><span>Free, no watermark, and they stay on this device</span></label>
+      <label class="drop" id="videoDrop"><input type="file" id="video" accept="video/*" multiple disabled><b>Add your videos</b><span>Free, no watermark, and they stay on this device</span></label>
     </div>
     <div class="transport">
-      <button type="button" id="play" aria-pressed="false">Play</button>
+      <button type="button" id="play" aria-pressed="false" disabled>Play</button>
       <p id="nowPlaying"></p>
       <button type="button" class="quiet" id="today" aria-pressed="false">Show today</button>
       <span class="seg" role="radiogroup" aria-label="Shape" id="shapes"></span>
@@ -54,7 +54,7 @@
           <ul class="tracks" id="tracks"></ul>
         </div>
         <div id="from-file" hidden>
-          <label class="drop flat" id="songDrop"><input type="file" id="song" accept="audio/*,video/*"><b>Add your song</b><span>An audio file you have the right to use</span></label>
+          <label class="drop flat" id="songDrop"><input type="file" id="song" accept="audio/*,video/*" disabled><b>Add your song</b><span>An audio file you have the right to use</span></label>
           <form id="lookup" class="lookup">
             <label>Song title<input id="title" autocomplete="off" required></label>
             <label>Artist<input id="artist" autocomplete="off"></label>

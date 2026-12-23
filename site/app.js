@@ -395,3 +395,6 @@ for (const id of ['seconds', 'songStart']) $(id).oninput = () => { refresh(); ag
 
 // Something may have been typed before this file had loaded.
 pickStyle(true);
+
+// Until this file has loaded, a tap would be lost.
+$('video').disabled = $('song').disabled = false; refresh();

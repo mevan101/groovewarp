@@ -153,18 +153,28 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.match(await page.textContent('#credit'), /Still Pickin by Kevin MacLeod, public domain/);
       assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
     },
+    async 'a tap before the page is ready is not lost'() {
+      const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+      await page.route('**/app.js', async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue(); });
+      await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForSelector('#play');
+      assert.ok(await page.isDisabled('#play') && await page.isDisabled('#video'));
+      await page.click('#play'); // waits until it can be pressed
+      await page.waitForFunction(() => document.querySelector('#play').textContent === 'Stop' && !/Loading/.test(document.querySelector('#nowPlaying').textContent), null, { timeout: 20_000 });
+      assert.ok(await page.isEnabled('#video'));
+    },
     async 'every control and every place draws something'() {
       const [page, seen] = await open(); await page.click('[value=wide][name=shape]', { force: true });
       const look = () => page.evaluate(() => { const i = document.querySelector('#preview'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d'); g.drawImage(i, 0, 0, 64, 36); return [...g.getImageData(0, 0, 64, 36).data]; });
       const far = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+      const changed = async (from, by, what) => { for (let n = 0; n < 50; n++) { await page.waitForTimeout(130); const now = await look(); if (!from || far(from, now) > by) return now; } assert.fail(`${what} draws nothing new`); };
       await tab(page, 'effects'); const base = await look();
       for (const [id, values] of [['extra', ['confetti', 'bokeh', 'smoke', 'leaks', 'rain', 'snow']], ['frame', ['film', 'tv', 'camera', 'cinema', 'polaroid']], ['look', ['silent', 'vhs', 'technicolor']]]) {
-        for (const v of values) { await page.selectOption(`#fx-${id}`, v); await page.waitForTimeout(130); assert.ok(far(base, await look()) > 1, `${id} ${v}`); }
+        for (const v of values) { await page.selectOption(`#fx-${id}`, v); await changed(base, 1, `${id} ${v}`); }
         await page.selectOption(`#fx-${id}`, id === 'look' ? 'scene' : 'none');
       }
       for (const p of await page.locator('#presets button').all()) { await p.click(); assert.equal(await p.getAttribute('aria-pressed'), 'true'); }
       await tab(page, 'scene'); let last = null;
-      for (const p of await page.locator('[name=where]:not([value=scene]):not([value=own])').all()) { await p.check({ force: true }); await page.waitForTimeout(250); const now = await look(); assert.ok(!last || far(last, now) > 2, await p.getAttribute('value')); last = now; }
+      for (const p of await page.locator('[name=where]:not([value=scene]):not([value=own])').all()) { await p.check({ force: true }); last = await changed(last, 2, await p.getAttribute('value')); }
       assert.deepEqual(seen.errors, []);
     },
     async 'live page follows a face, takes a song and records'() {
