@@ -1,0 +1,2 @@
+site/vendor/** linguist-vendored -diff
+*.wasm binary

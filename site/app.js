@@ -193,6 +193,7 @@ $('ticks').replaceChildren(...[1920, 1940, 1960, 1980, 2000, 2020].map((y) => {
 showScenes('disco-70s');
 for (const k of ['video', 'song']) {
   $(k).onchange = (e) => take(k, e.target.files);
+  if ($(k).files.length) take(k, $(k).files); // chosen before the page had finished loading
   const d = $(`${k}Drop`);
   d.ondragover = (e) => { e.preventDefault(); d.classList.add('over'); };
   d.ondragleave = () => d.classList.remove('over');

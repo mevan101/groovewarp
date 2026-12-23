@@ -18,8 +18,11 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: npm test
       - run: npm run build
+      # The site is also published straight from this branch, so the copies in it must be current.
+      - run: git diff --exit-code --stat -- site/vendor
+      - run: mkdir out && cp -r index.html .nojekyll site out/
       - uses: actions/upload-pages-artifact@v5
-        with: { path: site }
+        with: { path: out }
   publish:
     needs: build
     # Skipped until GitHub Pages is turned on in the repository's settings.

@@ -1,5 +1,7 @@
 # Groovewarp
 
+**[Open Groovewarp](https://mevan101.github.io/groovewarp/)**
+
 Take your video back to the time of a song. Pick a song, and Groovewarp finds the year it came out and
 the scene it belonged to (disco, punk, golden-age hip-hop and so on), cuts your videos on the beat and
 makes them look like they were filmed back then.
@@ -21,12 +23,13 @@ Then open http://localhost:4100.
 
 ## Put it online for free
 
-1. On GitHub, open this repository's **Settings > Pages**.
-2. Under **Source**, choose **GitHub Actions**.
-3. Open **Actions > Site** and press **Run workflow**.
+GitHub Pages publishes it from the `main` branch: **Settings > Pages > Deploy from a branch > main, / (root)**.
+Choosing **GitHub Actions** there works too. Every change to `main` is then published by itself.
 
-From then on, every change to `main` is tested and published by itself. GitHub Pages is free but isn't
-allowed for commercial software, so move the site if you ever charge for it.
+The front page is `index.html`, which opens the app in `site/`. After updating a package in `package.json`,
+run `npm run build` and commit `site/vendor`.
+
+GitHub Pages is free but isn't allowed for commercial software, so move the site if you ever charge for it.
 
 ## Change the clothes too
 
