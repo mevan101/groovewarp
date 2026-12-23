@@ -3,6 +3,7 @@ import { STYLES } from './lib/more-scenes.js';
 import { TRACKS, LICENCES, trackUrl } from './lib/music.js';
 import { DEFAULTS, PRESETS, tidy, usePreset } from './lib/settings.js';
 import { PLAIN, outfit, suits, tidyWear } from './lib/wardrobe.js';
+import { fetchClothes } from './dress.js';
 import { lookupSong } from './lib/song.js';
 import { MAX_CLIPS, lengthOf, outSize } from './lib/plan.js';
 import { open, close, hear, listen, render, cancel, missing, strip, Preview } from './engine.js';
@@ -73,6 +74,7 @@ async function showPreview() {
     if (run !== wanted || !monitor?.ready) return;
     const dressing = monitor.show({ scene, place, shape: shapeNow(), caption: titleMaker(), border: frameMaker(), today: today && !demo, wear: wearNow(), font: fontNow(), inset: insetNow(), focus: { title: focus, video: 'title' }[state.tab] || '', fx: demo ? { ...state.fx, size: state.fx.size * 0.8 } : state.fx });
     dressing?.catch((e) => say($('previewNote'), e.message, true)); samplesSoon();
+    if (dressing && $('previewWrap').classList.contains('wait')) { await Promise.race([dressing.catch(() => {}), new Promise((ok) => { setTimeout(ok, 1500); })]); if (run !== wanted) return; }
     next = 0; // a change shows at once, even on a slow device
     $('previewWrap').classList.remove('wait');
     $('preview').setAttribute('aria-label', demo ? `A dancer in ${PLACE_LABELS[placeName()] || 'the scene you picked'}` : today ? 'A moment from your video as it is today' : `A moment from your video as it would look in ${year}`);
@@ -89,6 +91,7 @@ let shown = null;
 async function openPreview() {
   const c = clip(); if (!c) return openDemo();
   shown = c; $('previewWrap').classList.add('wait'); $('today').hidden = false;
+  fetchClothes(Array.from({ length: 8 }, (_, i) => i).flatMap((who) => wearNow()(who).map((w) => w.id))).catch(() => {}); // so the first look is a dressed one
   say($('previewNote'), c.photo ? 'Finding the people in the photo' : 'Finding the people');
   try {
     monitor ||= new Preview($('preview'));
