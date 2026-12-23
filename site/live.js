@@ -123,10 +123,31 @@ const useCamera = () => begin(async () => {
 });
 $('camera').onclick = useCamera;
 $('flip').onclick = () => { if (recorder) return; facing = facing === 'user' ? 'environment' : 'user'; useCamera(); };
-$('file').onchange = (e) => e.target.files[0] && begin(async () => {
-  video.srcObject = null; video.src = URL.createObjectURL(e.target.files[0]); mirrored = false;
-  await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(new Error("This browser can't play that video. Try another one.")); });
+let fileUrl = '';
+const playFile = (src) => new Promise((ok, no) => {
+  const done = (fn, arg) => { video.onloadeddata = video.onerror = null; fn(arg); };
+  video.onloadeddata = () => done(ok);
+  video.onerror = () => done(no, new Error("This browser can't play that video. Try another one."));
+  video.src = src;
 });
+$('file').onchange = (e) => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  begin(async () => {
+    video.srcObject = null; mirrored = false;
+    if (fileUrl) URL.revokeObjectURL(fileUrl);
+    fileUrl = URL.createObjectURL(file);
+    try { await playFile(fileUrl); }
+    catch {
+      // iPhone HEVC and other files Chrome on Linux cannot play still work on the studio page, which converts them first.
+      say($('gateNote'), 'This kind of file needs converting first, which can take a few minutes');
+      const { convert } = await import('./convert.js');
+      URL.revokeObjectURL(fileUrl);
+      fileUrl = URL.createObjectURL(await convert(file, 'video'));
+      await playFile(fileUrl);
+    }
+  });
+};
 
 // ---- Watching: as often as the device can, separately from drawing ----
 let looping = false, alone = false, metAt = 0;
@@ -248,7 +269,8 @@ async function playSong(get, name, credit) {
     const { bpm, beats } = findBeats((await off.startRendering()).getChannelData(0));
     if (run !== playing) return;
     player = ctx.createBufferSource(); player.buffer = sound; player.loop = true; player.connect(ctx.destination); player.connect(out); player.start(); startedAt = ctx.currentTime;
-    Object.assign(state, { song: sound, beats, bpm }); say($('songNote'), `Playing ${name}, ${Math.round(bpm)} beats per minute.`);
+    Object.assign(state, { song: sound, beats: bpm ? beats : null, bpm: bpm || 110 });
+    say($('songNote'), bpm ? `Playing ${name}, ${Math.round(bpm)} beats per minute.` : `Playing ${name}. Couldn't hear a steady beat, so the lights keep a default tempo.`);
   } catch (e) { if (run === playing) say($('songNote'), e.message?.startsWith("Couldn't") ? e.message : "Couldn't play that file. Try an MP3, M4A or WAV.", true); }
 }
 for (const d of [...new Set(TRACKS.map((t) => Math.floor(t.year / 10) * 10))]) { const g = Object.assign(document.createElement('optgroup'), { label: `${d}s` }); g.append(...TRACKS.filter((t) => Math.floor(t.year / 10) * 10 === d).map((t) => new Option(`${t.title}, ${t.kind.toLowerCase()}`, t.id))); $('track').append(g); }
@@ -258,7 +280,7 @@ $('track').onchange = () => {
   setScene(SCENES.find((s) => s.id === t.scene)); // the scene goes where the music is from
   playSong(async () => { const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again."); return r.arrayBuffer(); }, `${t.title} by ${t.by}`, t);
 };
-$('song').onchange = (e) => { const file = e.target.files[0]; if (file) { $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
+$('song').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) { $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
 // The finger piano: a soft bell for each note.
 function note(pitch) {
   const c = audio(), at = c.currentTime, g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.3, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0008, at + 1.3); g.connect(c.destination); g.connect(out);
@@ -272,12 +294,12 @@ function toggleRecord() {
   const type = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), stream = view.captureStream(30);
   audio(); if (player || state.mode === 'touch') out.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   const parts = [], began = performance.now();
-  const r = recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 9e6 });
+  const r = recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 });
   const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`; if (s >= 60) r.stop(); }, 250);
   r.ondataavailable = (e) => e.data.size && parts.push(e.data);
   r.onstop = () => {
     clearInterval(tick); recorder = null; $('clock').hidden = true; $('record').textContent = 'Record'; $('record').classList.remove('on');
-    const ext = type.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: type.split(';')[0] });
+    const mime = type || r.mimeType || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
     if ($('take').src) URL.revokeObjectURL($('take').src);
     $('take').src = $('save').href = URL.createObjectURL(file); $('save').download = file.name; $('done').showModal(); $('take').play().catch(() => {});
     const t = state.track; $('credit').hidden = !t; if (t) $('credit').textContent = `Music: ${t.title} by ${t.by}, ${LICENCES[t.licence]}.${t.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}`;
@@ -288,7 +310,8 @@ function toggleRecord() {
 $('record').onclick = toggleRecord;
 $('again').onclick = () => $('done').close();
 $('done').onclose = () => $('take').pause();
-$('photo').onclick = () => view.toBlob((b) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: 'groovewarp-photo.jpg' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.94);
+$('photo').onclick = () => view.toBlob((b) => { if (!b) return; const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: 'groovewarp-photo.jpg' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.94);
+addEventListener('beforeunload', (e) => { if (recorder) { e.preventDefault(); e.returnValue = ''; } });
 
 // Until this file has loaded, a tap would be lost.
 $('camera').disabled = $('file').disabled = false;

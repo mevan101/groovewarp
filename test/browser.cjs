@@ -20,7 +20,22 @@ writeFileSync(at('bad.mp4'), 'not a video');
 (async () => {
   const srv = spawn('node', ['scripts/serve.js'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => srv.stdout.once('data', r));
-  const browser = await chromium.launch();
+  // Playwright's Chromium often cannot decode H.264. Prefer installed Chrome, which can.
+  const launch = async () => {
+    const args = ['--enable-unsafe-swiftshader'];
+    try { return await chromium.launch({ channel: 'chrome', args }); }
+    catch { return await chromium.launch({ args }); }
+  };
+  const browser = await launch();
+  // The site's CSP blocks waitForFunction, which Playwright implements with eval.
+  const waitUntil = async (page, check, timeout = 30_000) => {
+    const began = Date.now();
+    while (Date.now() - began < timeout) {
+      if (await page.evaluate(check)) return;
+      await page.waitForTimeout(100);
+    }
+    throw new Error(`Timed out waiting for the page: ${check}`);
+  };
   const open = async (opts) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, ...opts });
     const seen = { errors: [], hosts: new Set() };
@@ -32,12 +47,12 @@ writeFileSync(at('bad.mp4'), 'not a video');
       : r.request().url().includes('/recording?') ? { recordings: [{ title: 'Le Freak', 'first-release-date': '1978-07-01', tags: [{ name: 'disco', count: 3 }] }] } : { results: [] } }));
     await page.goto(URL_);
     await page.waitForSelector('#details dd', { state: 'attached' });
-    await page.waitForFunction(() => !document.querySelector('.wait')); // the dancer is up
+    await waitUntil(page, () => !document.querySelector('.wait')); // the dancer is up
     return [page, seen];
   };
   const tab = (page, name) => page.click(`#tab-${name}`), slide = (page, id, v) => page.$eval(id, (e, v) => { e.value = v; e.oninput(); }, v), shape = (page, v) => page.check(`[name=shape][value=${v}]`, { force: true });
   const source = async (page, v) => { await tab(page, 'music'); await page.check(`[name=source][value=${v}]`, { force: true }); };
-  const monitor = (page) => page.waitForFunction(() => document.querySelector('#videoDrop.ready') && !document.querySelector('.wait'), null, { timeout: 40_000 });
+  const monitor = (page) => waitUntil(page, () => document.querySelector('#videoDrop.ready') && !document.querySelector('.wait'), 40_000);
   // The average colour of a patch of the preview, by its middle and width.
   const shown = (page, x, y, s) => page.evaluate(([x, y, s]) => { const i = document.querySelector('#preview'), c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(i, i.width * (x - s / 2), i.height * (y - s / 2), i.width * s, i.height * s, 0, 0, 8, 8); const d = c.getImageData(0, 0, 8, 8).data; return [0, 1, 2].map((k) => d.filter((_, n) => n % 4 === k).reduce((a, v) => a + v) / 64); }, [x, y, s]);
   // The preview as 16 by 16 patches, once it has held still for over a second (and has changed from `before`).
@@ -48,7 +63,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
   };
   const done = async (page, name) => {
     await page.click('#make');
-    await page.waitForFunction(() => document.querySelector('#result').open || document.querySelector('#status.bad'), null, { timeout: 100_000 });
+    await waitUntil(page, () => document.querySelector('#result').open || document.querySelector('#status.bad'), 100_000);
     assert.ok(!await page.$('#status.bad'), await page.textContent('#status'));
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
     await dl.saveAs(at(name));
@@ -61,10 +76,10 @@ writeFileSync(at('bad.mp4'), 'not a video');
       const [page, seen] = await open({ reducedMotion: 'reduce' }); // a preview that holds still, so only the look can change it
       await source(page, 'file');
       await page.fill('#title', 'Le Freak'); await page.fill('#artist', 'Chic'); await page.click('#lookup button');
-      await page.waitForFunction(() => /1978/.test(document.querySelector('#found').textContent), null, { timeout: 20_000 });
+      await waitUntil(page, () => /1978/.test(document.querySelector('#found').textContent), 20_000);
       assert.equal(await page.inputValue('[name=scene]:checked'), 'disco-70s');
       await page.setInputFiles('#video', [at('a.mp4'), at('b.mp4')]); await page.setInputFiles('#song', at('song.mp3'));
-      await page.waitForFunction(() => document.querySelectorAll('.ready').length === 2, null, { timeout: 40_000 });
+      await waitUntil(page, () => document.querySelectorAll('.ready').length === 2, 40_000);
       await monitor(page);
       const then = await settled(page); await page.click('#today'); const now = await settled(page, then); await page.click('#today'); const again = await settled(page, now);
       const far = (a, b) => a.reduce((n, v, k) => n + Math.abs(v - b[k]), 0) / a.length;
@@ -123,9 +138,9 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.waitForSelector('#videoDrop.ready', { timeout: 40_000 });
       await source(page, 'tap'); await page.fill('#bpm', '100'); await tab(page, 'video'); await slide(page, '#seconds', 6);
       await page.click('#make');
-      await page.waitForFunction(() => document.querySelector('#bar').value > 0.1, null, { timeout: 40_000 });
+      await waitUntil(page, () => document.querySelector('#bar').value > 0.1, 40_000);
       await page.click('#stop');
-      await page.waitForFunction(() => !document.querySelector('#make').disabled);
+      await waitUntil(page, () => !document.querySelector('#make').disabled);
       assert.ok(await page.isHidden('#result') && await page.isHidden('#stop'));
     },
   };
@@ -145,7 +160,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       const [page, seen] = await open();
       await page.fill('#trackFind', 'bluegrass'); assert.equal(await page.locator('#tracks button').count(), 1);
       await page.click('#tracks button');
-      await page.waitForFunction(() => /Still Pickin/.test(document.querySelector('#nowPlaying').textContent), null, { timeout: 20_000 });
+      await waitUntil(page, () => /Still Pickin/.test(document.querySelector('#nowPlaying').textContent), 20_000);
       assert.equal(await page.textContent('#play'), 'Stop'); assert.equal(await page.inputValue('#year'), '1974');
       await page.click('#play'); assert.equal(await page.textContent('#play'), 'Play');
       await page.setInputFiles('#video', at('b.mp4')); await monitor(page);
@@ -160,7 +175,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.goto(URL_, { waitUntil: 'commit' }); await page.waitForSelector('#play');
       assert.ok(await page.isDisabled('#play') && await page.isDisabled('#video'));
       await page.click('#play'); // waits until it can be pressed
-      await page.waitForFunction(() => document.querySelector('#play').textContent === 'Stop' && !/Loading/.test(document.querySelector('#nowPlaying').textContent), null, { timeout: 20_000 });
+      await waitUntil(page, () => document.querySelector('#play').textContent === 'Stop' && !/Loading/.test(document.querySelector('#nowPlaying').textContent), 20_000);
       assert.ok(await page.isEnabled('#video'));
     },
     async 'every control and every place draws something'() {
@@ -184,7 +199,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.route('**/look.js', async (r) => { const x = await r.fetch(), s = await x.text(), t = s.replace('data: onlyPeople(mask, frame)', 'data: onlyPeople(mask, frame).fill(0)'); assert.notEqual(s, t); await r.fulfill({ response: x, body: t }); });
       await page.route('**/live.js', async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('pen.setTransform(1, 0, 0, 1, 0, 0);', '$& window.drawn = [found.face?.[1]];') }); });
       await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
-      await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
+      await waitUntil(page, () => document.querySelector('#gate').hidden, 60_000);
       await page.check('[value=ball]', { force: true }); await tab(page, 'place'); const place = (v) => page.check(`[name=where][value=${v}]`, { force: true });
       // The average colour around the tip of the nose, and at the top left of the picture, a few times over.
       const look = async () => {
@@ -202,12 +217,12 @@ writeFileSync(at('bad.mp4'), 'not a video');
       const [page, seen] = await open();
       await page.goto(`${URL_}live.html`);
       await page.setInputFiles('#file', at('person.mp4'));
-      await page.waitForFunction(() => document.querySelector('#gate').hidden || document.querySelector('#gateNote.bad'), null, { timeout: 45_000 });
+      await waitUntil(page, () => document.querySelector('#gate').hidden || document.querySelector('#gateNote.bad'), 90_000);
       assert.ok(await page.isHidden('#gate'), await page.textContent('#gateNote'));
       await tab(page, 'face'); for (const f of ['neon', 'mirror', 'glitter', 'glasses', 'mesh']) { await page.selectOption('#fx-face', f); await page.waitForTimeout(300); }
       for (const m of ['strings', 'sparks', 'draw', 'ball', 'touch', 'trail', 'scan', 'window']) { await page.check(`[value=${m}]`, { force: true }); await page.waitForTimeout(500); }
       await tab(page, 'music'); await page.setInputFiles('#song', at('song.mp3'));
-      await page.waitForFunction(() => /beats per minute/.test(document.querySelector('#songNote').textContent), null, { timeout: 30_000 });
+      await waitUntil(page, () => /beats per minute/.test(document.querySelector('#songNote').textContent), 30_000);
       await page.click('#record'); await page.waitForTimeout(2500); await page.click('#record');
       await page.waitForSelector('#done[open]');
       const [d] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
@@ -221,11 +236,13 @@ writeFileSync(at('bad.mp4'), 'not a video');
   // ONLY="live|style" runs some of them.
   const only = new RegExp(process.env.ONLY || '.');
   let failed = 0;
-  await Promise.all(Object.entries(tests).filter(([n]) => only.test(n)).map(async ([name, t]) => {
+  // One at a time: these tests share a graphics chip, and several WebGL pages at once make them flake.
+  for (const [name, t] of Object.entries(tests).filter(([n]) => only.test(n))) {
     const began = Date.now();
     try { await t(); console.log(`ok  ${name} (${Math.round((Date.now() - began) / 1000)} s)`); }
     catch (e) { failed++; console.log(`not ok  ${name}\n${e.message}`); }
-  }));
+    finally { for (const c of browser.contexts()) await c.close().catch(() => {}); }
+  }
   await browser.close(); srv.kill();
   process.exit(failed ? 1 : 0);
 })();

@@ -131,9 +131,10 @@ function buildPlaces() {
   const mine = document.createElement('label'), file = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', id: 'ownPlace' }), words = document.createElement('span');
   mine.className = 'plain'; words.textContent = 'Use my own picture'; mine.append(file, words);
   file.onchange = async () => {
-    if (!file.files[0]) return;
+    const picked = file.files[0]; file.value = '';
+    if (!picked) return;
     try {
-      const i = new Image(); i.src = URL.createObjectURL(file.files[0]); await i.decode();
+      const i = new Image(); i.src = URL.createObjectURL(picked); await i.decode();
       const id = ownPlace(i, `own${Date.now()}`), c = make(id, 'My picture', i.src); $('places').querySelector('.mine')?.remove(); c.classList.add('mine'); mine.after(c); c.querySelector('input').checked = true; state.place = id; words.textContent = 'Use my own picture'; showPreview();
     } catch { words.textContent = "Couldn't read that picture. Try a JPG or PNG."; }
   };
@@ -195,13 +196,19 @@ async function songNow() {
   if (state.source === 'tap') return null;
   if (state.source === 'file') return state.song;
   const t = state.track;
-  if (!fetched.has(t.id)) fetched.set(t.id, (async () => {
-    const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again.");
-    const c = await open(new File([await r.blob()], `${t.id}.mp3`, { type: 'audio/mpeg' }), () => {}, 'song'); await hear(c); c.duration = c.sound.duration; return c;
-  })().catch((e) => { fetched.delete(t.id); throw e; }));
-  const mine = fetched.get(t.id); fetched.delete(t.id); fetched.set(t.id, mine); // the one in use is kept longest
-  if (fetched.size > 4) { const [old] = fetched.keys(); fetched.get(old).then(close, () => {}); fetched.delete(old); }
-  return mine;
+  if (!t) throw new Error('Pick a track.');
+  let pending = fetched.get(t.id);
+  if (!pending) {
+    pending = (async () => {
+      const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again.");
+      const c = await open(new File([await r.blob()], `${t.id}.mp3`, { type: 'audio/mpeg' }), () => {}, 'song'); await hear(c); c.duration = c.sound.duration; return c;
+    })();
+    fetched.set(t.id, pending);
+    pending.catch(() => { if (fetched.get(t.id) === pending) fetched.delete(t.id); });
+  }
+  fetched.delete(t.id); fetched.set(t.id, pending); // the one in use is kept longest
+  if (fetched.size > 4) { const [old] = fetched.keys(); if (old !== t.id) { fetched.get(old).then(close, () => {}); fetched.delete(old); } }
+  return pending;
 }
 const startOf = () => ($('songStart').value === '' ? null : Number($('songStart').value));
 async function startPlaying(delay = 0) {
@@ -293,11 +300,13 @@ async function findSong() {
     if (run !== lookupRun) return;
     if (!s) throw new Error("Couldn't find that song.");
     const scene = pickScene(s.year, s.genres);
-    $('year').value = s.year;
+    const year = Math.min(Number($('year').max), Math.max(Number($('year').min), s.year));
+    $('year').value = year;
     $('place').value = s.place;
     $('style').value = $('styleNote').textContent = '';
     setFx({ titleKind: 'song' }); showScenes(scene.id); nowPlaying();
-    say($('found'), `${s.title} by ${s.artist} ${s.unsure ? `is listed as ${s.year}, but it could be a reissue, so check it` : `came out in ${s.year}`}. ${scene.match ? "Move the dial if that's wrong." : `Its style has no scene of its own in that decade, so everyday clothes are picked. Choose another if it fits better.`}`);
+    const listed = year === s.year ? '' : ` The dial only goes from ${$('year').min} to ${$('year').max}, so it is set to ${year}.`;
+    say($('found'), `${s.title} by ${s.artist} ${s.unsure ? `is listed as ${s.year}, but it could be a reissue, so check it` : `came out in ${s.year}`}.${listed} ${scene.match ? "Move the dial if that's wrong." : `Its style has no scene of its own in that decade, so everyday clothes are picked. Choose another if it fits better.`}`);
   } catch (e) { if (run === lookupRun) say($('found'), `${e.message} You can set the year and scene yourself.`, true); }
 }
 
@@ -342,7 +351,8 @@ async function make() {
     $('result').showModal(); $('player').play().catch(() => {});
   } catch (e) {
     state.busy = false; refresh();
-    if (!stopped) say($('status'), e.message, true);
+    if (stopped) say($('status'), 'Stopped.');
+    else say($('status'), e.message, true);
   } finally {
     $('stop').hidden = $('bar').hidden = true; $('make').hidden = false;
     lock?.release().catch(() => {});
@@ -363,7 +373,7 @@ buildPresets($('presets'), Object.keys(PRESETS), (n) => setFx(usePreset(state.fx
 buildPlaces(); showTracks(); setFx({}); showScenes('disco-70s'); openDemo();
 if (missing()) say($('status'), missing(), true);
 for (const k of ['video', 'song']) {
-  $(k).onchange = (e) => take(k, e.target.files);
+  $(k).onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; take(k, files); };
   if ($(k).files.length) take(k, $(k).files); // chosen before the page had finished loading
 }
 for (const [k, d] of [['video', $('previewWrap')], ['song', $('songDrop')]]) {
@@ -382,7 +392,7 @@ $('result').onclose = () => $('player').pause();
 $('tap').onclick = tapBeat;
 $('today').onclick = () => { const on = $('today').getAttribute('aria-pressed') !== 'true'; $('today').setAttribute('aria-pressed', on); $('today').textContent = on ? 'Show back then' : 'Show today'; showPreview(); };
 // Leaving mid-way would throw the work away.
-addEventListener('beforeunload', (e) => { if (state.busy) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (state.busy) { e.preventDefault(); e.returnValue = ''; } });
 $('copy').onclick = async () => {
   $('describe').select();
   await navigator.clipboard.writeText($('describe').value);

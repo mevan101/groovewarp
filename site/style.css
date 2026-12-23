@@ -150,17 +150,19 @@ footer p { color: var(--soft); flex: 1 1 340px; }
   .studio { grid-template-columns: minmax(0, 1fr); padding: 0 0 24px; gap: 14px; }
   .monitor { display: contents; }
   .monitor > * { margin-inline: 16px; }
-  .monitor h1 { margin-top: 2px; }
+  .monitor h1 { margin-top: 2px; font-size: 20px; }
   .screen { position: sticky; top: 0; z-index: 3; margin-inline: 0; border-radius: 0; box-shadow: 0 6px 18px rgb(0 0 0 / .45); }
-  #preview { max-height: 46dvh; }
-  .screen .drop:not(.ready) { position: relative; left: 0; bottom: 0; width: 100%; max-width: none; border-radius: 0; text-align: center; padding: 11px 16px; box-shadow: none; }
+  #preview { max-height: 28dvh; }
+  .screen .drop:not(.ready) { position: relative; left: 0; bottom: 0; width: 100%; max-width: none; border-radius: 0; text-align: center; padding: 8px 12px; box-shadow: none; }
+  .screen .drop:not(.ready) b { font-size: 17px; }
   .screen .drop.ready { top: 8px; right: 8px; }
   .cards { margin-inline: 0; padding-inline: 16px; }
-  .cards label { width: 124px; }
-  .panel { position: static; max-height: none; border-radius: 0; overflow: visible; }
+  .cards label { width: 108px; }
+  .panel { position: static; max-height: none; border-radius: 0; overflow: visible; padding-bottom: 88px; }
   .pages { overflow: visible; padding: 18px 16px; }
-  .go { position: sticky; bottom: 0; z-index: 3; padding: 10px 16px; }
+  .go { position: sticky; bottom: 0; z-index: 5; padding: 10px 16px; }
   .time { gap: 14px; }
+  #yearOut { font-size: 42px; }
 }
 @media (max-width: 460px) {
   .brand { font-size: 20px; }
