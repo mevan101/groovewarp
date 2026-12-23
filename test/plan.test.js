@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, tallness, titleSpot, dropSpecks, closeUp, towardsPeople, whereabouts } from '../site/lib/plan.js';
+import { closeUps, crowded, dropSpecks, fitBox, fitSize, footing, framing, headSpots, makePlan, momentAt, onlyIn, outSize, pickReveal, soloists, standIn, tallness, timeWords, titleSpot, titleTime, towardsPeople, turnOf, whereabouts, wordsAt } from '../site/lib/plan.js';
 import { click, dir, ff, pcm } from './helpers.js';
 
 const base = { durations: [14], seconds: 8, beatsPerCut: 4, reveal: false };
@@ -23,14 +23,14 @@ test('without a song the tapped tempo does it', async () => {
   assert.equal((await makePlan({ ...base, bpm: 120, seconds: 600, durations: [300] })).duration, 60);
 });
 
-test('starts as today, then goes back on a beat with a flash and the title', async () => {
+test('starts as today, then goes back on a beat with the title', async () => {
   const p = await makePlan({ ...base, bpm: 120, reveal: true });
   assert.equal(p.revealAt, 2);
-  assert.equal(pickReveal(3, [], 4), 3 * 0.35);
-  const before = momentAt(p, 1.9), at = momentAt(p, 2), after = momentAt(p, 3), late = momentAt(p, 6.5);
-  assert.deepEqual([before.old, before.title, before.white], [false, 0, 0]);
-  assert.deepEqual([at.old, at.white > 0.9], [true, true]);
-  assert.deepEqual([after.title, after.white, late.title], [1, 0, 0]);
+  assert.ok(pickReveal(3, [], 4) < 1.6, 'most of a short video is in the past');
+  const before = momentAt(p, 1.9), at = momentAt(p, 2.001), half = momentAt(p, 2.25), after = momentAt(p, 3), late = momentAt(p, 2 + titleTime(8) + 0.5);
+  assert.deepEqual([before.old, before.title], [false, 0]);
+  assert.ok(at.old && at.warp < 0.05 && half.warp > 0.2 && half.warp < 0.9, 'the past opens up from the middle');
+  assert.deepEqual([after.title, after.warp, late.title], [1, 1, 0]);
 });
 
 test('the lights swap on every beat', async () => {
@@ -50,11 +50,14 @@ test('people keep their size in the same shape and fill a new one', () => {
   assert.equal(whereabouts(new Uint8Array(100), [10, 10]), null);
   const m = new Uint8Array(100); for (const i of [44, 45, 54, 55]) m[i] = 255;
   assert.deepEqual(whereabouts(m, [10, 10]), { x0: 0.4, x1: 0.6, y0: 0.4, y1: 0.6 });
-  const auto = { titleAt: 'auto', size: 100, y: 0 };
-  assert.equal(titleSpot([1280, 720], [1280, 720], { ...box, y0: 0.05 }, auto), 'low');
-  assert.equal(titleSpot([1280, 720], [1280, 720], { ...box, y0: 0.4 }, auto), 'behind');
-  assert.equal(titleSpot([1280, 720], [1280, 720], null, { ...auto, titleAt: 'behind' }), 'top');
-  assert.equal(titleSpot([1280, 720], [1280, 720], null, auto), 'top');
+  const auto = { titleAt: 'auto', titleKind: 'year', size: 100, x: 0, y: 0 }, spot = (b, fx = auto) => titleSpot([1280, 720], [1280, 720], b, fx).at;
+  assert.equal(spot({ ...box, x0: 0.35, x1: 0.65 }), 'sides');
+  assert.equal(spot({ ...box, x0: 0.02, x1: 0.4 }), 'right');
+  assert.equal(spot({ ...box, x0: 0.6, x1: 0.98 }), 'left');
+  assert.equal(spot({ ...box, x0: 0.05, x1: 0.95, y0: 0.05 }), 'low', 'never over a face');
+  assert.equal(spot({ ...box, x0: 0.05, x1: 0.95, y0: 0.4 }), 'behind');
+  assert.equal(spot(null, { ...auto, titleAt: 'behind' }), 'top');
+  assert.equal(spot(null), 'low');
 });
 
 test('shots move to moments with people in them', () => {
@@ -71,19 +74,57 @@ test('pictures that keep their background are never cropped', () => {
   assert.deepEqual([b.w, Math.round(b.h), Math.round(b.y)], [720, 405, 438]);
 });
 
-test('a lamp that was taken for a person goes, people stay', () => {
-  const w = 60, h = 40, m = new Uint8Array(w * h * 4), box = (x, y, a, b) => { for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) m[(j * w + i) * 4 + 3] = 255; };
-  box(5, 5, 14, 30); box(30, 15, 8, 20); box(50, 2, 5, 3);
-  assert.equal(dropSpecks(m, w, h), 1);
-  assert.deepEqual([[10, 10], [33, 20], [52, 3]].map(([x, y]) => m[(y * w + x) * 4 + 3]), [255, 255, 0]);
-  assert.equal(dropSpecks(m, w, h), 0);
+test('small clips still make a full size video', () => {
+  assert.deepEqual([outSize('original', [320, 568]), outSize('original', [1920, 1080], 1080), outSize('tall', [640, 480]), outSize('wide', [100, 100], 1080)], [[720, 1278], [1920, 1080], [720, 1280], [1920, 1080]]);
 });
 
-test('a closer look goes around everyone, and only when they are small', () => {
-  const m = new Uint8Array(100 * 100), box = (x, y, a, b) => { for (let j = y; j < y + b; j++) m.fill(255, j * 100 + x, j * 100 + x + a); };
-  assert.equal(closeUp(m, 100), null);
-  box(20, 40, 10, 40); box(50, 40, 10, 40);
-  const [x, y, w, h] = closeUp(m, 100);
-  assert.ok(x < 0.2 && y < 0.4 && x + w > 0.6 && y + h > 0.8 && w < 0.7);
-  m.fill(255); assert.equal(closeUp(m, 100), null);
+const side = 100, person = (...boxes) => { const m = new Uint8Array(side * side); for (const [x, y, w, h] of boxes) for (let j = y; j < y + h; j++) m.fill(255, j * side + x, j * side + x + w); return m; };
+test('a lamp that was taken for a person goes, people stay', () => {
+  const m = person([5, 20, 20, 70], [50, 40, 12, 45], [80, 5, 5, 5]);
+  dropSpecks(m, side, side);
+  assert.deepEqual([[10, 40], [55, 50], [82, 7]].map(([x, y]) => m[y * side + x]), [255, 255, 0]);
+});
+
+test('everyone who is small gets a closer look of their own', () => {
+  const two = closeUps(person([10, 40, 10, 40], [70, 40, 10, 40]), side);
+  assert.equal(two.length, 2);
+  assert.ok(two.some(([x, , w]) => x <= 0.1 && x + w >= 0.2) && two.some(([x, , w]) => x <= 0.7 && x + w >= 0.8));
+  assert.equal(closeUps(person(), side).length, 0);
+  const heads = headSpots(person([10, 40, 14, 55], [70, 40, 14, 55]), side, [1280, 720]);
+  for (const x of [0.17, 0.77]) assert.ok(heads.some(([a, b, s]) => Math.abs(a - x * 1280) < s / 3 && Math.abs(b - 0.45 * 720) < s / 2), `a square around the head at ${x}: ${JSON.stringify(heads)}`);
+});
+
+test('only people who can be seen down to their feet stand on the floor', () => {
+  assert.ok(footing(person([40, 20, 10, 60]), side, [1280, 720]) > 0.5);
+  assert.equal(footing(person([30, 30, 40, 70]), side, [1280, 720]), 0, 'cut off by the picture');
+});
+
+test('a group that would be tiny is filmed one by one', () => {
+  const m = person([5, 40, 12, 40], [45, 45, 10, 35], [80, 40, 12, 40]), solos = soloists(m, side), look = { box: whereabouts(m, [side, side]), solos };
+  assert.equal(solos.length, 3); assert.ok(solos[1].span[0] > 0.17 && solos[1].span[1] < 0.8);
+  const one = onlyIn(m, side, solos[1].span); assert.deepEqual([10, 50, 85].map((x) => one[50 * side + x]), [0, 255, 0]);
+  assert.deepEqual([crowded(look, [720, 1280], [1280, 720]), crowded({ ...look, solos: [] }, [720, 1280], [1280, 720])], [true, false]);
+  assert.deepEqual([0, 1, 2, 3, 4].map((n) => turnOf(n, look, [720, 1280], [1280, 720])), [...solos, look.box, solos[0]]);
+  assert.equal(soloists(person([5, 40, 50, 40]), side).length, 0);
+  assert.equal(titleSpot([720, 1280], [1280, 720], look.box, { titleAt: 'auto', titleKind: 'year', size: 100, x: 0, y: 0 }, solos).at, 'low');
+});
+
+test('the camera comes closer from shot to shot, and puts the edge where a table cut someone off out of sight', () => {
+  const box = { x0: 0.4, x1: 0.6, y0: 0.2, y1: 0.75 }, placed = { x: 0, y: 0, w: 1280, h: 720 }, S = [1280, 720];
+  assert.equal(framing(0, 'mixed', box, placed, S), null);
+  assert.ok(framing(3, 'mixed', box, placed, S).zoom > framing(2, 'mixed', box, placed, S).zoom);
+  assert.equal(framing(3, 'wide', box, placed, S), null);
+  const cut = { ...box, adrift: true }, p = standIn(S, S, cut); assert.ok(Math.abs(p.y + cut.y1 * p.h - 720) < 2, 'the cut-off edge is at the bottom of the picture');
+  const alone = framing(0, 'mixed', { ...cut, span: [0, 0.7] }, p, S, 0.5); assert.ok(alone.zoom >= 1.12, 'one of a group fills the picture');
+  assert.ok(((p.y + cut.y1 * p.h) / 720 - alone.from[1]) * alone.zoom + alone.to[1] > 0.99, 'and the edge stays out of sight');
+  assert.ok(framing(3, 'close', box, placed, S, 2).zoom <= 1.2, 'a small clip is not blown up');
+});
+
+test('words light up one by one on the beat, and start after the way back in time', async () => {
+  const p = await makePlan({ ...base, bpm: 120, reveal: true }), lines = timeWords('We were young\n\nWe were loud', p, 4);
+  assert.deepEqual(lines.map((l) => l.words.join(' ')), ['We were young', 'We were loud']);
+  assert.ok(lines[0].from >= p.revealAt - 0.01 && lines[1].from >= lines[0].to - 0.01);
+  const at = (t) => wordsAt(lines, t); assert.equal(at(0.5), undefined);
+  assert.ok(at(lines[0].from).lit >= 1 && at(lines[0].to - 0.01).lit === 3);
+  assert.deepEqual(timeWords('  \n', p), []);
 });

@@ -21,8 +21,11 @@ writeFileSync(at('bad.mp4'), 'not a video');
   const srv = spawn('node', ['scripts/serve.js'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => srv.stdout.once('data', r));
   const browser = await chromium.launch();
-  const open = async (opts) => {
+  // The stand-in for a person is a photo of someone real, so that one is never dressed up: those tests start with everything off.
+  const BARE = { head: 'none', eyes: 'none', neck: 'none', ear: 'none', lip: 'none', colour: '' };
+  const open = async (opts, wear = BARE) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, ...opts });
+    await page.addInitScript((w) => { if (sessionStorage.begun) return; sessionStorage.begun = 1; localStorage.setItem('project', JSON.stringify({ wear: [w] })); localStorage.setItem('live-wear', JSON.stringify([w])); }, wear);
     const seen = { errors: [], hosts: new Set() };
     page.on('pageerror', (e) => seen.errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && !/^(INFO: |[IW]\d{4} )/.test(m.text()) && seen.errors.push(m.text()));
@@ -35,7 +38,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
     await page.waitForFunction(() => !document.querySelector('.wait')); // the dancer is up
     return [page, seen];
   };
-  const tab = (page, name) => page.click(`#tab-${name}`), slide = (page, id, v) => page.$eval(id, (e, v) => { e.value = v; e.oninput(); }, v), shape = (page, v) => page.check(`[name=shape][value=${v}]`, { force: true });
+  const tab = (page, name) => page.click(`#tab-${name}`), slide = (page, id, v) => page.$eval(id, (e, v) => { e.value = v; e.oninput(); }, v), shape = async (page, v) => { await tab(page, 'video'); await page.check(`[name=shape][value=${v}]`, { force: true }); };
   const source = async (page, v) => { await tab(page, 'music'); await page.check(`[name=source][value=${v}]`, { force: true }); };
   const monitor = (page) => page.waitForFunction(() => document.querySelector('#videoDrop.ready') && !document.querySelector('.wait'), null, { timeout: 40_000 });
   // The average colour of a patch of the preview, by its middle and width.
@@ -66,7 +69,8 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.setInputFiles('#video', [at('a.mp4'), at('b.mp4')]); await page.setInputFiles('#song', at('song.mp3'));
       await page.waitForFunction(() => document.querySelectorAll('.ready').length === 2, null, { timeout: 40_000 });
       await monitor(page);
-      const then = await settled(page); await page.click('#today'); const now = await settled(page, then); await page.click('#today'); const again = await settled(page, now);
+      const shot = (name) => process.env.SHOTS && page.locator('#preview').screenshot({ path: at(name) });
+      const then = await settled(page); await shot('then.png'); await page.click('#today'); const now = await settled(page, then); await page.click('#today'); const again = await settled(page, now); await shot('again.png');
       const far = (a, b) => a.reduce((n, v, k) => n + Math.abs(v - b[k]), 0) / a.length;
       assert.ok(far(then, now) > 8 && far(then, again) < 2, `the look changes the preview by ${far(then, now)}, and comes back within ${far(then, again)}`);
       assert.match(await page.textContent('#previewNote'), /keeps its own background/); // a colour pattern with nobody in it
@@ -81,7 +85,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
     async 'phone screen, HDR phone clip, no song file'() {
       const [page, seen] = await open({ viewport: { width: 375, height: 800 } });
       await page.setInputFiles('#video', at('hdr.mov'));
-      await page.waitForSelector('#videoDrop.ready', { timeout: 60_000 }); // this browser can't read HEVC, so this also tests converting
+      await page.waitForSelector('#videoDrop.ready', { state: 'attached', timeout: 60_000 }); // this browser can't read HEVC, so this also tests converting
       await monitor(page);
       await source(page, 'tap'); assert.ok(await page.isDisabled('#make')); assert.ok(await page.isDisabled('#play'));
       for (let i = 0; i < 6; i++) { await page.click('#tap'); await page.waitForTimeout(430); }
@@ -89,7 +93,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.ok(bpm > 90 && bpm < 145, String(bpm));
       await page.fill('#bpm', '120'); await tab(page, 'video'); await slide(page, '#seconds', 3); await page.selectOption('#cut', '2');
       const r = await done(page, 'silent.mp4');
-      assert.deepEqual([r.size, r.audio], [[540, 960], false]);
+      assert.deepEqual([r.size, r.audio], [[720, 1280], false]);
       assert.match(await page.textContent('#facts'), /strong beat/);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
       await page.screenshot({ path: at('phone.png'), fullPage: true });
@@ -120,7 +124,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.waitForSelector('#videoDrop .bad', { timeout: 40_000 });
       assert.match(await page.textContent('#videoDrop .bad'), /Couldn't read/);
       await page.setInputFiles('#video', at('a.mp4'));
-      await page.waitForSelector('#videoDrop.ready', { timeout: 40_000 });
+      await page.waitForSelector('#videoDrop.ready', { state: 'attached', timeout: 40_000 });
       await source(page, 'tap'); await page.fill('#bpm', '100'); await tab(page, 'video'); await slide(page, '#seconds', 6);
       await page.click('#make');
       await page.waitForFunction(() => document.querySelector('#bar').value > 0.1, null, { timeout: 40_000 });
@@ -164,7 +168,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.ok(await page.isEnabled('#video'));
     },
     async 'every control and every place draws something'() {
-      const [page, seen] = await open(); await page.click('[value=wide][name=shape]', { force: true });
+      const [page, seen] = await open(); await shape(page, 'wide');
       const look = () => page.evaluate(() => { const i = document.querySelector('#preview'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d'); g.drawImage(i, 0, 0, 64, 36); return [...g.getImageData(0, 0, 64, 36).data]; });
       const far = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
       const changed = async (from, by, what) => { for (let n = 0; n < 50; n++) { await page.waitForTimeout(130); const now = await look(); if (!from || far(from, now) > by) return now; } assert.fail(`${what} draws nothing new`); };
@@ -204,18 +208,79 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.setInputFiles('#file', at('person.mp4'));
       await page.waitForFunction(() => document.querySelector('#gate').hidden || document.querySelector('#gateNote.bad'), null, { timeout: 45_000 });
       assert.ok(await page.isHidden('#gate'), await page.textContent('#gateNote'));
-      await tab(page, 'face'); for (const f of ['neon', 'mirror', 'glitter', 'glasses', 'mesh']) { await page.selectOption('#fx-face', f); await page.waitForTimeout(300); }
+      // Whoever picks clothes sees them, also while the time window is closed. The grey studio wall makes way for the disco.
+      const wall = () => page.evaluate(() => { const i = document.querySelector('#show'), g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); g.drawImage(i, i.width * 0.02, i.height * 0.3, i.width * 0.06, i.height * 0.2, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).reduce((a, b) => a + b) / 3; });
+      let plain, past; for (let n = 0; n < 20 && !((plain = await wall()) > 90); n++) await page.waitForTimeout(400); await tab(page, 'clothes'); for (let n = 0; n < 20 && !(plain - (past = await wall()) > 40); n++) await page.waitForTimeout(400); assert.ok(plain - past > 40, `the past shows while picking: ${plain} ${past}`);
+      await tab(page, 'face'); for (const f of ['neon', 'mirror', 'glitter', 'mesh']) { await page.selectOption('#fx-face', f); await page.waitForTimeout(300); }
       for (const m of ['strings', 'sparks', 'draw', 'ball', 'touch', 'trail', 'scan', 'window']) { await page.check(`[value=${m}]`, { force: true }); await page.waitForTimeout(500); }
       await tab(page, 'music'); await page.setInputFiles('#song', at('song.mp3'));
       await page.waitForFunction(() => /beats per minute/.test(document.querySelector('#songNote').textContent), null, { timeout: 30_000 });
-      await page.click('#record'); await page.waitForTimeout(2500); await page.click('#record');
+      await page.click('#record'); await page.waitForTimeout(4000); await page.click('#record');
       await page.waitForSelector('#done[open]');
       const [d] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
       assert.match(d.suggestedFilename(), /^groovewarp-live\.(mp4|webm)$/);
       await d.saveAs(at('live.out'));
       const kinds = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', at('live.out')]).toString();
       assert.ok(/video/.test(kinds) && /audio/.test(kinds), kinds);
+      // The recording can go straight on to the video maker.
+      await Promise.all([page.waitForURL(/\/$/), page.click('#edit')]); await page.waitForSelector('#clips button', { timeout: 40_000 }).catch(async (e) => { throw new Error(`${await page.textContent('#dropNote')} ${e.message}`); });
+      assert.match(await page.textContent('#clips button'), /^0:0[2-5]$/);
       assert.deepEqual(seen.errors, []);
+    },
+  });
+  Object.assign(tests, {
+    async 'clips and photos can be trimmed, moved, doubled and removed'() {
+      const [page, seen] = await open(); ff('-f', 'lavfi', '-i', 'color=c=0x3366cc:s=900x600', '-frames:v', '1', at('photo.png'));
+      await page.setInputFiles('#video', [at('a.mp4'), at('photo.png')]); await page.waitForFunction(() => document.querySelectorAll('#clips button').length === 2, null, { timeout: 30_000 }); await monitor(page);
+      const names = () => page.$$eval('#clips button', (l) => l.map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`));
+      assert.deepEqual(await names(), ['0:06*', 'Photo']);
+      await tab(page, 'clips'); await slide(page, '#trimFrom', 2); await slide(page, '#trimTo', 5);
+      assert.match(await page.textContent('#trimOut'), /2\.0 to 5\.0 of 6\.0/); await page.waitForFunction(() => document.querySelector('#clips button').textContent === '0:03');
+      await page.click('#later'); assert.deepEqual(await names(), ['Photo', '0:03*']); assert.ok(await page.isDisabled('#later'));
+      await page.click('#twice'); assert.deepEqual(await names(), ['Photo', '0:03', '0:03*']);
+      await page.click('#remove'); await page.click('#remove'); assert.deepEqual(await names(), ['Photo*']); assert.ok(await page.isHidden('#trim'));
+      await page.setInputFiles('#video', at('b.mp4')); await page.waitForFunction(() => document.querySelectorAll('#clips button').length === 2, null, { timeout: 30_000 }); // added, not swapped
+      await tab(page, 'video'); await slide(page, '#seconds', 3); await page.uncheck('#reveal'); await page.selectOption('#cut', '2'); await tab(page, 'title'); await page.fill('#fx-words', 'We were young\nWe were loud');
+      const r = await done(page, 'mixed.mp4'); assert.deepEqual([r.size, r.audio], [[1080, 720], true]); assert.match(await page.textContent('#facts'), /shots cut to the beat/);
+      assert.deepEqual(seen.errors, []);
+    },
+    async 'clothes sit on every face, and each person can wear something else'() {
+      const [page, seen] = await open({}, { ...BARE });
+      // Two made-up faces in place of the tracker: the reference head the clothes were made on, and nobody real.
+      await page.route('**/studio.js', async (r) => r.fulfill({ contentType: 'text/javascript', body: `import { readFace } from './lib/pose.js';
+        export async function openStudio() {
+          const face = readFace(await (await fetch(new URL('./wardrobe/face.bin', import.meta.url))).arrayBuffer()), N = ${Number(/OUT = (\d+)/.exec(require('node:fs').readFileSync(join(__dirname, '../site/studio.js'), 'utf8'))[1])};
+          return async (picture) => { const k = picture.width / 640, person = new Uint8ClampedArray(N * N); for (let y = Math.floor(N * .3); y < N; y++) for (const x of [.15, .65]) person.fill(255, y * N + Math.floor(x * N), y * N + Math.floor((x + .2) * N));
+            return { mask: { w: N, h: N, person, worn: new Uint8ClampedArray(N * N) }, faces: [160, 480].map((x) => face.points.map((p) => ({ x: (x + p[0] * 5) * k, y: (210 - p[1] * 5) * k, z: -p[2] * 5 * k }))) }; };
+        }` }));
+      ff('-f', 'lavfi', '-i', 'color=c=0xccbbaa:s=1280x720', '-frames:v', '1', at('plain.png'));
+      await page.setInputFiles('#video', at('plain.png')); await monitor(page); await tab(page, 'scene'); await page.check('[name=where][value=own]', { force: true }); await tab(page, 'title'); await page.selectOption('#fx-titleKind', 'none');
+      await tab(page, 'effects'); await page.selectOption('#fx-beat', 'none').catch(() => {}); await tab(page, 'wardrobe'); assert.equal(await page.locator('#who label').count(), 3);
+      const heads = async () => { await page.waitForTimeout(900); const l = []; for (const x of [0.25, 0.75]) l.push((await shown(page, x, 0.29, 0.07)).slice(0, 3).reduce((a, b) => a + b)); return l; };
+      const bare = await heads(), wear = (id) => page.check(`[name=wear-head][value=${id}]`, { force: true });
+      await wear('tophat'); const both = await heads(); assert.ok(bare.every((v, i) => v - both[i] > 100), `a dark hat on both: ${bare} ${both}`);
+      await page.check('[name=who][value="1"]', { force: true }); await wear('none'); const one = await heads(); assert.equal(one.filter((v, i) => bare[i] - v > 100).length, 1, `on one of them: ${bare} ${one}`);
+      await page.click('#undo'); const back = await heads(); if (process.env.SHOTS) await page.screenshot({ path: at('wear.png') }); assert.ok(bare.every((v, i) => v - back[i] > 100), `undone: ${bare} ${both} ${one} ${back}`);
+      await page.click('#shuffle'); assert.deepEqual(seen.errors, []);
+    },
+    async 'undo, redo, a surprise, and carrying on after coming back'() {
+      const [page, seen] = await open(), now = () => page.evaluate(() => [document.querySelector('#year').value, document.querySelector('[name=scene]:checked').value, document.querySelector('#fx-extra').value]);
+      const pause = () => page.waitForTimeout(700); await pause(); const first = await now();
+      await tab(page, 'effects'); await page.selectOption('#fx-extra', 'snow'); await pause(); const snow = await now();
+      await page.click('#surprise'); await pause(); const other = await now(); assert.notEqual(other[1], snow[1]);
+      await page.click('#undo'); assert.deepEqual(await now(), snow); await page.keyboard.press('Control+z'); assert.deepEqual(await now(), first); assert.ok(await page.isDisabled('#undo'));
+      await page.click('#redo'); await page.click('#redo'); assert.deepEqual(await now(), other); await pause();
+      await page.reload(); await page.waitForFunction(() => document.querySelector('[name=scene]:checked')); assert.deepEqual(await now(), other);
+      assert.deepEqual(seen.errors, []);
+    },
+    async 'on a phone, a tab brings its controls into view under the picture'() {
+      const [page] = await open({ viewport: { width: 390, height: 760 } });
+      for (const id of ['wardrobe', 'effects', 'title', 'clips', 'video', 'music']) {
+        await tab(page, id); const where = () => page.evaluate((id) => { const p = document.querySelector(`#page-${id}`).getBoundingClientRect(), s = document.querySelector('#previewWrap').getBoundingClientRect(), t = document.querySelector('#tabs').getBoundingClientRect(), g = document.querySelector('.go').getBoundingClientRect(); return [Math.round(s.top), Math.round(t.top - s.bottom), Math.round(p.top - t.bottom), Math.round(g.top - t.bottom)]; }, id);
+        const fits = (v) => Math.abs(v[0]) < 3 && Math.abs(v[1]) < 3 && Math.abs(v[2]) < 30 && v[3] > 250; let see; for (let n = 0; n < 12 && !fits(see = await where()); n++) await page.waitForTimeout(300); // it slides there
+        assert.ok(fits(see), `${id}: ${see}`);
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 390);
     },
   });
   // ONLY="live|style" runs some of them.

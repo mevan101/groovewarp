@@ -6,62 +6,81 @@ import { DEFAULTS, rgb } from './lib/settings.js';
 const VERT = `#version 300 es
 in vec2 p; out vec2 uv; void main() { uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0., 1.); }`;
 
-// Softens flicker by mixing in a little of the mask before.
+// Softens flicker by mixing in a little of the mask before. Red is how sure it is of a person, green of clothes.
 const MASK = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform sampler2D now, before; uniform float keep;
-void main() { vec2 q = vec2(uv.x, 1. - uv.y); o = vec4(mix(texture(now, q).a, texture(before, uv).r, keep), 0., 0., 1.); }`;
+void main() { vec4 n = texture(now, vec2(uv.x, 1. - uv.y)); o = vec4(mix(vec2(n.a, n.g), texture(before, uv).rg, keep), 0., 1.); }`;
 
 // Positions are measured from the top left, in parts of the picture.
 const PLACE = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D frame, mask, place0, place1, title; uniform vec4 box; uniform vec3 cam, glowColour; uniform vec2 size, frameSize;
-uniform float cut, pulse, swap, light, shadow, softness, roomLight, glow, line, sticker, copies, behind, firm; uniform bool cover;
+uniform sampler2D frame, mask, place0, place1, title; uniform vec4 box; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
+uniform float cut, pulse, swap, light, shadow, softness, roomLight, glow, line, sticker, copies, behind, firm, worn, feet, shine; uniform bool cover;
 vec2 inBox(vec2 q) { return (q - box.xy) / box.zw; }
 float inside(vec2 q) { vec2 e = step(vec2(0.), q) * step(q, vec2(1.)); return e.x * e.y; }
 vec3 pic(vec2 q, float lod) { return textureLod(frame, q, lod).rgb; }
-float soft(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod > 0. ? lod + 1. : 0.).r * inside(q); }
+// A hat is part of the person: how much of each dot it covers is in the see-through channel of the dressed picture.
+float hat(vec2 q, float lod) { return worn > 0. ? textureLod(frame, q, lod).a * inside(q) : 0.; }
+float body(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod > 0. ? lod + 1. : 0.).r * inside(q); }
+float soft(vec2 q, float lod) { return max(body(q, lod), hat(q, lod > 0. ? lod + 2. : 0.)); }
 vec3 room(vec2 q, float lod) { return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
 float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 12; i++) { float a = float(i) * .5236; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 12.; }
 // The mask is small, so near an edge it follows the colours of the sharp picture.
 float person(vec2 q) {
-  float m = soft(q, 0.);
+  float m = body(q, 0.);
   if (m < 0.03 || m > 0.97) return m;
   vec3 me = pic(q, 0.); vec2 px = 1.7 / vec2(256.); float sum = 0., all = 0.;
   for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
     vec2 d = vec2(x, y); vec3 c = pic(q + d * px, 1.) - me;
-    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.1); sum += w * soft(q + d * px, 0.); all += w;
+    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.1); sum += w * body(q + d * px, 0.); all += w;
   }
   return sum / all;
 }
 void main() {
   vec2 q = vec2(uv.x, 1. - uv.y), f = inBox(q); vec3 c; float who = 0.;
   if (cut > 0.) {
-    vec2 b = (q - .5) / cam.z + .5 + cam.xy; vec3 bg;
+    // When the camera comes closer, the place grows less than the people in front of it.
+    vec2 b = (q / shot.z + shot.xy - .5) / cam.z + .5 + cam.xy; vec3 bg;
     bg = room(b, 0.);
     bg *= roomLight * (1. + pulse * .13);
-    if (behind > 0.) { vec4 t = texture(title, q); bg = bg * (1. - t.a * behind) + t.rgb * behind; }
-    float e = .06 + softness * .2, m = smoothstep(firm - e, firm + e, person(f));
+    if (behind > 0.) { vec4 t = texture(title, (q / shot.z + shot.xy - .5) + .5); bg = bg * (1. - t.a * behind) + t.rgb * behind; }
+    float e = .06 + softness * .2, m = soft(f, 5.) < .004 ? 0. : max(smoothstep(firm - e, firm + e, person(f)), hat(f, 0.));
     // Copies stand further back, smaller and a little darker.
     for (int k = int(copies) * 2; k >= 1; k--) {
       float n = ceil(float(k) / 2.), s = mod(float(k), 2.) * 2. - 1., z = 1. - .13 * n; vec2 foot = vec2(box.x + box.z * .5, min(1.02, box.y + box.w));
       vec2 g = inBox((q - foot - vec2(s * n * .235, -.028 * n)) / z + foot); float a = smoothstep(.4, .62, soft(g, 0.)); vec3 them = pic(clamp(g, 0., 1.), 0.) * (1. - .17 * n);
       bg *= 1. - .3 * shadow * soft(g - vec2(0., .02), 4.); bg = mix(bg, them * mix(vec3(1.), normalize(room(vec2(q.x, .4), 6.) + .08) * 1.73, .35 * light), a);
     }
-    bg *= 1. - .62 * shadow * soft(f - vec2(.012, .03), 4.) * (1. - m);
-    float near = around(f, 5., 2.), wide = around(f, 13., 3.);
-    if (glow > 0.) bg += glowColour * (1.15 * near + .75 * wide) * glow * (.75 + .6 * pulse);
+    // Someone seen down to their feet stands on the floor: it mirrors them a little, and their shadow lies on it.
+    if (feet > 0.) {
+      float under = f.y - feet; vec2 up = vec2(f.x, feet - under * 1.15);
+      if (under > -.02 && under < .5) { float fade = smoothstep(.42, .0, under) * smoothstep(-.012, .004, under), a = soft(up, 2.5) * fade * shine; bg = mix(bg, bg * .55 + pic(clamp(up, 0., 1.), 2.5) * .5, a); }
+      float lay = soft(vec2(f.x - under * .7, feet - .012 - abs(under) * 3.4), 4.) * smoothstep(.2, .0, abs(under)); bg *= 1. - .8 * shadow * lay;
+      bg *= 1. - .3 * shadow * soft(f - vec2(.01, .015), 4.) * (1. - m);
+    } else bg *= 1. - .5 * shadow * soft(f - vec2(.012, .03), 4.) * (1. - m);
+    // Only worked out where they show: these are by far the slowest lines on a phone.
+    float wide = glow + line > 0. ? around(f, 13., 3.) : 0.;
+    if (glow > 0.) { float near = around(f, 5., 2.); bg += glowColour * (1.15 * near + .75 * wide) * glow * (.75 + .6 * pulse); }
     if (line > 0.) { float ring = smoothstep(.02, .22, around(f, 3.4, 0.)) * (1. - m); bg = mix(bg, mix(glowColour, vec3(1.), .55), ring); bg += glowColour * wide * .8 * (.7 + .5 * pulse); }
     if (sticker > 0.) bg = mix(bg, glowColour, smoothstep(.05, .2, around(f, 4.5, .5)));
+    c = bg; who = m;
+    if (m > .003) {
     vec3 me = pic(clamp(f, 0., 1.), 0.);
+    // Along the edge a little of the old background is mixed into the picture, so the colour is taken from further in.
+    if (m > .01 && m < .985 && hat(f, 0.) < .5) {
+      vec2 d = 2.5 / vec2(512.), way = vec2(body(f + vec2(d.x * 2., 0.), 1.) - body(f - vec2(d.x * 2., 0.), 1.), body(f + vec2(0., d.y * 2.), 1.) - body(f - vec2(0., d.y * 2.), 1.)); float l = length(way);
+      if (l > .02) me = mix(me, pic(clamp(f + way / l * d * 2.6, 0., 1.), 1.), .85 * (1. - smoothstep(.55, .985, m)));
+    }
+    if (hat(f, 0.) < .5) me = clamp((me - tone.x) * tone.y, 0., 1.);
     // The room lights the people: its colour, how bright it is, and a rim from each side.
     vec3 all = room(vec2(q.x, .4), 7.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
     float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
-    me *= mix(vec3(1.), mix(vec3(1.), tint, .32) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .4 * light);
+    me *= mix(vec3(1.), mix(vec3(1.), tint, .32) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .3 * light);
     vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
     float night = 1. - .85 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
     me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.7 * m + all * edge * .35) * night * light;
     me = mix(me, room(b, 4.) * roomLight, edge * .22 * light);
-    c = mix(bg, me, m); who = m;
+    c = mix(bg, me, m); }
   } else {
     float s = inside(f);
     if (cover && s < .5) {
@@ -84,7 +103,7 @@ void main() {
 
 const FILM = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D scene, title, border; uniform vec2 size, slide; uniform float time, on, white, titleOn, borderOn, zoom, turn, smear, split, flip, extraPower; uniform int extra;
+uniform sampler2D scene, title, border, words; uniform vec2 size, slide; uniform float time, on, white, titleOn, titlePop, wordsOn, wordsPop, borderOn, zoom, turn, smear, split, flip, extraPower; uniform int extra;
 uniform float sat, contrast, lift, top, blur, grain, edge, lines, shift, flicker, mono, bright, sharp; uniform vec3 dark, mid, light;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
@@ -143,14 +162,17 @@ void main() {
     vec2 e = uv - .5; c *= 1. - min(1., edge * smoothstep(.12, .62, dot(e, e) * 1.6));
     c *= 1. + flicker * (sin(time * 41.) * .6 + sin(time * 97.) * .4);
   }
-  if (titleOn > 0.) { vec4 t = texture(title, vec2(uv.x, 1. - uv.y)); c = c * (1. - t.a * titleOn) + t.rgb * titleOn; }
+  if (titleOn > 0.) { vec4 t = texture(title, (vec2(uv.x, 1. - uv.y) - .5) / titlePop + .5); c = c * (1. - t.a * titleOn) + t.rgb * titleOn; }
   if (borderOn > 0.) { vec4 t = texture(border, vec2(uv.x, 1. - uv.y)); c = c * (1. - t.a) + t.rgb; }
-  o = vec4(mix(clamp(c, 0., 1.), vec3(1.), clamp(white, 0., 1.)), 1.);
+  c = mix(clamp(c, 0., 1.), vec3(1.), clamp(white, 0., 1.));
+  if (wordsOn > 0.) { vec4 t = texture(words, (vec2(uv.x, 1. - uv.y) - .5) / wordsPop + .5); c = c * (1. - t.a * wordsOn) + t.rgb * wordsOn; }
+  o = vec4(c, 1.);
 }`;
 const EXTRAS = ['none', 'confetti', 'bokeh', 'smoke', 'sparkle', 'leaks', 'scratches', 'rain', 'snow'];
 
 // What the camera, the beat and the cuts do to the whole picture at one moment. `since`: seconds since the last cut, or null.
-export function motion(f, { time, pulse, beat, since = null }) {
+const MIX = ['cut', 'zoom', 'cut', 'cut', 'whip', 'cut', 'flash', 'cut'];
+export function motion(f, { time, pulse, beat, since = null, cut = 0 }) {
   const p = (f.beatPower / 100) * pulse, m = { zoom: 1, turn: 0, slide: [0, 0], smear: 0, split: 0, flip: 0, white: 0, cam: [0, 0, 1.03] };
   if (f.beat === 'zoom') m.zoom += 0.13 * p;
   if (f.beat === 'shake') { m.zoom += 0.05 * p; m.slide = [Math.sin(time * 71) * 0.022 * p, Math.cos(time * 83) * 0.018 * p]; m.turn = Math.sin(time * 57) * 0.022 * p; }
@@ -160,12 +182,14 @@ export function motion(f, { time, pulse, beat, since = null }) {
   if (f.move === 'push') { const k = 0.5 - 0.5 * Math.cos(time * 0.35); m.cam = [0, -0.006 * k, 1.02 + 0.1 * k]; }
   if (f.move === 'drift') m.cam = [Math.sin(time * 0.55) * 0.032, 0, 1.08];
   if (f.move === 'sway') { m.cam = [Math.sin(time * 1.3) * 0.009 + Math.sin(time * 2.9) * 0.004, Math.sin(time * 1.7) * 0.007, 1.04]; m.turn += Math.sin(time * 1.1) * 0.008; m.zoom += 0.02; }
-  if (since != null && since < 0.5) {
-    const k = Math.exp(-9 * since);
-    if (f.cutStyle === 'zoom') { m.zoom += 0.55 * k; m.smear = 2 * k; }
-    if (f.cutStyle === 'whip') { m.slide = [m.slide[0] + 0.75 * k, m.slide[1]]; m.smear = 2.4 * k; }
-    if (f.cutStyle === 'spin') { m.turn += 1.5 * k; m.zoom += 0.35 * k; m.smear = k; }
-    if (f.cutStyle === 'flash') m.white = Math.max(m.white, 0.85 * k);
+  if (since != null && since < 0.4) {
+    // Mixed: mostly straight cuts, and every now and then a stronger one.
+    const kind = f.cutStyle === 'mix' ? MIX[cut % MIX.length] : f.cutStyle, k = Math.exp(-13 * since);
+    if (kind === 'zoom') { m.zoom += 0.24 * k; m.smear = 0.9 * k; }
+    if (kind === 'whip') { m.slide = [m.slide[0] + (cut % 2 ? 0.5 : -0.5) * k, m.slide[1]]; m.smear = 1.5 * k; }
+    if (kind === 'spin') { m.turn += 0.9 * k; m.zoom += 0.3 * k; m.smear = 0.5 * k; }
+    if (kind === 'flash') m.white = Math.max(m.white, 0.7 * k);
+    if (kind === 'glitch') { m.split = Math.max(m.split, 2.6 * k); m.slide = [m.slide[0] + 0.03 * k * Math.sin(since * 190), m.slide[1]]; }
   }
   return m;
 }
@@ -179,13 +203,13 @@ export class Stage {
     if (!g) throw new Error("This browser can't draw video effects. Try an up-to-date Chrome or Safari.");
     this.quad = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, this.quad); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
     [this.pMask, this.pPlace, this.pLens, this.pFilm] = [MASK, PLACE, LENS, FILM].map((f) => this.program(f));
-    this.t = Object.fromEntries(['frame', 'rawMask', 'title', 'border', 'place0', 'place1'].map((n) => [n, this.texture()]));
+    this.t = Object.fromEntries(['frame', 'rawMask', 'title', 'border', 'words', 'place0', 'place1'].map((n) => [n, this.texture()]));
     this.masks = [this.target(512, 512, true), this.target(512, 512, true)];
     this.keys = {};
   }
-  program(frag) {
+  program(frag, vert = VERT) {
     const { g } = this, p = g.createProgram();
-    for (const [type, src] of [[g.VERTEX_SHADER, VERT], [g.FRAGMENT_SHADER, frag]]) {
+    for (const [type, src] of [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, frag]]) {
       const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s);
       if (!g.getShaderParameter(s, g.COMPILE_STATUS) && !g.isContextLost()) throw new Error(`Drawing failed to start: ${g.getShaderInfoLog(s)}`);
       g.attachShader(p, s);
@@ -223,52 +247,73 @@ export class Stage {
   run({ p, at }, to, values) {
     const { g } = this; g.useProgram(p);
     g.bindFramebuffer(g.FRAMEBUFFER, to?.fb || null); g.viewport(0, 0, to?.w || this.canvas.width, to?.h || this.canvas.height);
-    let unit = 0;
-    for (const [k, v] of Object.entries(values)) {
-      if (!at[k]) continue;
-      const [loc, type] = at[k];
-      if (type === g.SAMPLER_2D) { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, v); g.uniform1i(loc, unit++); }
-      else if (type === g.BOOL) g.uniform1i(loc, v ? 1 : 0);
-      else if (type === g.INT) g.uniform1i(loc, v);
-      else if (Array.isArray(v)) g[`uniform${v.length}f`](loc, ...v);
-      else g.uniform1f(loc, v);
-    }
+    this.values({ at }, values);
     g.bindBuffer(g.ARRAY_BUFFER, this.quad); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     g.drawArrays(g.TRIANGLES, 0, 3); g.activeTexture(g.TEXTURE0);
   }
-  picture(source) { this.load(this.t.frame, source, true); }
+  values({ at }, values) {
+    const { g } = this; let unit = 0;
+    for (const [k, v] of Object.entries(values)) {
+      const [loc, type] = at[k] || at[`${k}[0]`] || [];
+      if (!loc) continue;
+      if (type === g.SAMPLER_2D) { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, v); g.uniform1i(loc, unit++); }
+      else if (type === g.BOOL) g.uniform1i(loc, v ? 1 : 0);
+      else if (type === g.INT) g.uniform1i(loc, v);
+      else if (type === g.FLOAT_MAT3) g.uniformMatrix3fv(loc, false, v);
+      else if (Array.isArray(v)) g[`uniform${{ [g.FLOAT_VEC2]: 2, [g.FLOAT_VEC3]: 3, [g.FLOAT_VEC4]: 4 }[type]}fv`](loc, v);
+      else g.uniform1f(loc, v);
+    }
+  }
+  picture(source) { this.load(this.t.frame, source, true); this.frame = [source.width, source.height]; this.dressed = null; }
+  // Puts clothes of the time on the people in the picture: a list of { points, show, light, wear }, points in its own pixels.
+  dress(people, hands) { this.dressed = people?.length && this.dresser ? this.dresser.draw(this.t.frame, ...this.frame, people, hands) : null; }
   // `follow` is false for the first picture of a shot, which has nothing to do with the one before.
   // `keep` is how much of the last outline stays, against flicker.
   people(mask, follow = true, keep = 0.22) {
-    this.load(this.t.rawMask, mask); this.masks.reverse();
+    if (mask.person) this.dots(mask); else this.load(this.t.rawMask, mask); this.masks.reverse();
     this.run(this.pMask, this.masks[0], { now: this.t.rawMask, before: this.masks[1].tex, keep: follow ? keep : 0 });
     this.g.bindTexture(this.g.TEXTURE_2D, this.masks[0].tex); this.g.generateMipmap(this.g.TEXTURE_2D);
+  }
+  dots({ w, h, person, worn }) {
+    const { g } = this, all = (this.both?.length === w * h * 4 ? this.both : (this.both = new Uint8Array(w * h * 4))); for (let i = 0; i < person.length; i++) { all[i * 4 + 3] = person[i]; all[i * 4 + 1] = worn?.[i] || 0; }
+    g.bindTexture(g.TEXTURE_2D, this.t.rawMask); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, all);
   }
   // Pictures that stay the same are only sent once.
   place(key, draw) { if (this.keys.place !== key) { this.keys.place = key; for (const b of [0, 1]) this.load(this.t[`place${b}`], draw(b), true); } }
   still(name, key, draw) { if (this.keys[name] !== key) { this.keys[name] = key; this.load(this.t[name], draw()); } }
 
+  // A softer copy of the place for each strength that is in use. Close-ups blur it more, so a few are kept.
   lens(amount, W, H) {
-    const key = `${this.keys.place}|${amount}|${W}x${H}`; if (this.keys.lens === key) return this.soft.map((t) => t.tex);
-    if (this.soft?.[0].w !== W || this.soft?.[0].h !== H) { this.soft?.forEach((t) => { this.g.deleteTexture(t.tex); this.g.deleteFramebuffer(t.fb); }); this.soft = [this.target(W, H, true), this.target(W, H, true)]; }
-    this.soft.forEach((t, b) => { this.run(this.pLens, t, { place: this.t[`place${b}`], size: [W, H], blur: (amount / 100) ** 1.4 }); this.g.bindTexture(this.g.TEXTURE_2D, t.tex); this.g.generateMipmap(this.g.TEXTURE_2D); });
-    this.keys.lens = key; return this.soft.map((t) => t.tex);
+    const step = Math.round(amount / 4) * 4, size = `${W}x${H}`; this.softs ||= new Map();
+    if (this.keys.lens !== this.keys.place + size) { this.keys.lens = this.keys.place + size; for (const s of this.softs.values()) s.done = false; if (this.softSize !== size) { for (const s of this.softs.values()) this.drop(s.two); this.softs.clear(); this.softSize = size; } }
+    let it = this.softs.get(step); if (!it) { if (this.softs.size >= 3) { const [k, old] = this.softs.entries().next().value; this.softs.delete(k); it = old; it.done = false; } else it = { two: [this.target(W, H, true), this.target(W, H, true)], done: false }; } else this.softs.delete(step);
+    this.softs.set(step, it); // the one in use is kept longest
+    if (!it.done) { it.two.forEach((t, b) => { this.run(this.pLens, t, { place: this.t[`place${b}`], size: [W, H], blur: (step / 100) ** 1.4 }); this.g.bindTexture(this.g.TEXTURE_2D, t.tex); this.g.generateMipmap(this.g.TEXTURE_2D); }); it.done = true; }
+    return it.two.map((t) => t.tex);
   }
+  drop(list) { for (const t of list) { this.g.deleteTexture(t.tex); this.g.deleteFramebuffer(t.fb); } }
   // box: where the filmed picture goes, in pixels from the top left. cut: 1 to show only the people, over the place.
   // fx: the visitor's settings. look: the scene's film look, or null to leave the picture as it was filmed.
-  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, behind = false, border = false, white = 0, time = 0, since = null, firm = 0.6, sharp = 0 }, to = null) {
-    const W = this.canvas.width, H = this.canvas.height, m = look ? motion(fx, { time, pulse, beat, since }) : motion(DEFAULTS, { time: 0, pulse: 0, beat: 0 });
+  // shot: { zoom, from, to } brings the camera closer (see framing in lib/plan.js). feet: how far down the clip people's
+  // feet are, or 0 when they can't be seen. bare: without the clothes of the time. tone: [black, strength], which takes the haze out of a pale clip.
+  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, titleAge = 9, behind = false, border = false, words = false, wordsPop = 1, white = 0, time = 0, since = null, count = 0, shot = null, feet = 0, tone = [0, 1], firm = 0.55, sharp = 0, bare = false }, to = null) {
+    const W = this.canvas.width, H = this.canvas.height, m = look ? motion(fx, { time, pulse, beat, since, cut: count }) : motion(DEFAULTS, { time: 0, pulse: 0, beat: 0 });
     const back = cut && behind;
     // The people move a little more than the wall behind them, which gives depth.
-    const z = cut ? (fx.size / 100) * (1 + (m.cam[2] - 1.03) * 0.45) : 1, w = box.w * z, h = box.h * z, x = box.x + (box.w - w) / 2 + (cut ? (fx.x / 100 - m.cam[0] * 1.7) * W : 0), y = box.y + box.h - h + (cut ? (fx.y / 100) * H + (z > 1 ? (h - box.h) * 0.45 : 0) : 0);
-    const [place0, place1] = cut && fx.blur > 2 ? this.lens(fx.blur, W, H) : [this.t.place0, this.t.place1];
+    const z = cut ? (fx.size / 100) * (1 + (m.cam[2] - 1.03) * 0.45) : 1; let w = box.w * z, h = box.h * z, x = box.x + (box.w - w) / 2 + (cut ? (fx.x / 100 - m.cam[0] * 1.7) * W : 0), y = box.y + box.h - h + (cut ? (fx.y / 100) * H + (z > 1 ? (h - box.h) * 0.45 : 0) : 0), far = [0, 0, 1];
+    if (shot) {
+      const { zoom, from, to: land } = shot, less = 1 + (zoom - 1) * 0.5, keep = (a, b) => Math.min(1 - 1 / less, Math.max(0, a - b / less));
+      x = land[0] * W + (x - from[0] * W) * zoom; y = land[1] * H + (y - from[1] * H) * zoom; w *= zoom; h *= zoom; far = [keep(from[0], land[0]), keep(from[1], land[1]), less];
+      if (!cut) { if (w >= W) x = Math.min(0, Math.max(W - w, x)); if (h >= H) y = Math.min(0, Math.max(H - h, y)); }
+    }
+    const [place0, place1] = cut && fx.blur > 2 ? this.lens(Math.min(100, fx.blur * (shot ? 1 + (shot.zoom - 1) * 0.8 : 1)), W, H) : [this.t.place0, this.t.place1], pop = titleAge < 0.35 ? 1 + 0.3 * (1 - titleAge / 0.35) ** 3 : 1 + 0.025 * pulse;
     this.run(this.pPlace, this.scene, {
-      frame: this.t.frame, mask: this.masks[0].tex, place0, place1, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam,
+      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
       pulse: pulse * (fx.swap / 100), swap: lightsAt(beat, pulse, fx.swap / 100), light: fx.light / 100, shadow: fx.shadow / 100, softness: fx.soft / 100, roomLight: fx.roomLight / 100, copies: fx.copies, firm,
       glow: fx.outline === 'glow' ? 1 : 0, line: fx.outline === 'line' ? 1 : 0, sticker: fx.outline === 'sticker' ? 1 : 0, title: this.t.title, behind: back ? title : 0, glowColour: rgb(fx.outlineColour),
     });
     this.run(this.pFilm, to, {
-      scene: this.scene.tex, title: this.t.title, border: this.t.border, size: [W, H], time: time % 60, on: look ? 1 : 0, white: Math.max(white, m.white), titleOn: back ? 0 : title, borderOn: border && look ? 1 : 0,
+      scene: this.scene.tex, title: this.t.title, border: this.t.border, words: this.t.words, size: [W, H], time: time % 60, on: look ? 1 : 0, white: Math.max(white, m.white), titleOn: back ? 0 : title, titlePop: pop, wordsOn: words ? 1 : 0, wordsPop, borderOn: border && look ? 1 : 0,
       zoom: m.zoom, turn: m.turn, slide: m.slide, smear: m.smear, split: m.split, flip: m.flip, extra: look ? EXTRAS.indexOf(fx.extra) : 0, extraPower: fx.extraPower / 100, sharp, ...gradeOf(look || 'clean', fx),
     });
   }

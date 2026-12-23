@@ -77,8 +77,8 @@ ML Kit is for Android and iOS apps, so it only matters if there is a phone app l
 
 ## Next, in order
 
-1. Run the clothing notebook on a real clip. Everything about clothes depends on this result.
-2. Put the site online and get 20 people to make a video. Count how many save or share it.
+1. Run the clothing notebook on a real clip. The site now adds hats, glasses, jewellery and moustaches by itself; whole outfits depend on this result.
+2. Get 20 people to make a video on the public site. Count how many save or share it.
 3. Have people from each scene's country and generation check its clothes and hair.
 4. If the notebook looks good, time one clip and try it on ZeroGPU.
 5. Try the live camera and a full video on real phones, both iPhone and Android.

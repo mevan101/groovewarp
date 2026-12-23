@@ -2,7 +2,7 @@
 // Plain sums only, so the tests can run it anywhere.
 import { findBeats, loudestStart, RATE } from './beats.js';
 
-export const FPS = 30, MAX_SECONDS = 60, MAX_CLIPS = 10;
+export const FPS = 30, MAX_SECONDS = 60, MAX_CLIPS = 20;
 
 // Turn beat times (relative to clip start) into source frame ranges, in story order,
 // spread over the whole source video.
@@ -42,18 +42,21 @@ export function planShots(durations, clipDur, beats, beatsPerCut) {
     beats.map((t) => t - edges[i] / FPS), beatsPerCut));
 }
 
-export const SHAPES = { original: null, tall: [720, 1280], square: [960, 960], wide: [1280, 720] };
-
-// The frame size for a video that keeps its own shape: at most 1280 on the long side, even numbers.
-export function fitSize([w, h]) {
-  const k = Math.min(1, 1280 / Math.max(w, h));
-  return [w, h].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+// The size of the finished video. `quality` is the shorter side: 720 or 1080. Small clips are made bigger, so the lettering
+// and the place around people are always sharp.
+const SHAPES = { tall: [9, 16], square: [1, 1], wide: [16, 9] };
+export function outSize(shape, clip, quality = 720) {
+  const [w, h] = SHAPES[shape] || clip, k = quality / Math.min(w, h), long = Math.max(w, h) * k, most = quality * 2.2;
+  return shape === 'square' && quality === 720 ? [960, 960] : [w, h].map((n) => even(n * k * Math.min(1, most / long)));
 }
+// The size a clip is read at: never bigger than it is, and never more than is needed.
+export function fitSize([w, h], most = 1280) { const k = Math.min(1, most / Math.max(w, h)); return [even(w * k), even(h * k)]; }
 
-// The moment to go back in time: the strong beat closest to three seconds in.
+// The moment to go back in time: a strong beat after a short look at today.
 export function pickReveal(duration, beats, beatsPerCut) {
-  const aim = Math.min(3, duration * 0.35);
-  const strong = beats.filter((t, i) => i % (beatsPerCut || 4) === 0 && t >= 0.8 && t <= duration - 1);
+  const aim = Math.min(1.8, duration * 0.18);
+  const strong = beats.filter((t, i) => i % (Math.min(4, beatsPerCut || 4)) === 0 && t >= 0.7 && t <= Math.min(3, duration - 1));
   return strong.reduce((best, t) => (best == null || Math.abs(t - aim) < Math.abs(best - aim) ? t : best), null) ?? aim;
 }
 
@@ -83,44 +86,91 @@ export async function makePlan({ durations, song = null, mono, bpm, seconds, son
   return { duration, bpm, beats, shots, count: shots.flat().length, songStart: song ? start : null, revealAt: reveal ? Math.round(pickReveal(duration, beats, beatsPerCut) * FPS) / FPS : null };
 }
 
-const TITLE_SECONDS = 3.5;
+const TITLE_SECONDS = 3.2;
+// How long the circle takes that opens from today into the past.
+export const WARP = 0.55;
 // What is going on at one time of the video. `since` is how long the current shot has been running.
-export function momentAt({ beats, revealAt }, time, since = 1) {
+export const titleTime = (duration = 60) => Math.min(TITLE_SECONDS, Math.max(1.9, duration * 0.28));
+export function momentAt({ beats, revealAt, duration }, time, since = 1) {
   const t = time + 1e-4, from = revealAt ?? 0, old = t >= from;
   let b = -1; while (b + 1 < beats.length && beats[b + 1] <= t) b++;
-  const age = old ? time - from - 0.15 : -1, ramp = (v, d) => Math.min(1, Math.max(0, v / d));
+  const age = old ? time - from - 0.15 : -1, ramp = (v, d) => Math.min(1, Math.max(0, v / d)), stay = titleTime(duration);
   return {
     old, beat: Math.max(0, b) % 2, pulse: b < 0 ? 0 : Math.exp(-5 * (t - beats[b])),
-    title: age < 0 ? 0 : Math.min(ramp(age, 0.3), ramp(TITLE_SECONDS - age, 0.4)),
-    white: revealAt != null && old ? 1 - ramp(time - from, 0.35) : 0,
-    zoom: old ? 1 + 0.035 * Math.exp(-5 * since) : 1, since: old ? since : null,
+    title: age < 0 ? 0 : Math.min(ramp(age, 0.3), ramp(stay - age, 0.4)),
+    since: old ? since : null, warp: revealAt != null && old && time - from < WARP ? (time - from) / WARP : 1, age,
   };
 }
 
 // The people finder sometimes picks out a lamp or a picture on the wall as well. Takes away anything that isn't joined to
-// someone and is small next to the biggest person. `rgba` holds the mask in its see-through channel. Returns how many went.
-export function dropSpecks(rgba, w, h) {
+// someone and is small next to the biggest person. Returns how many went.
+export function dropSpecks(mask, w, h, least = 0.12) {
   const label = new Int32Array(w * h), stack = [], sizes = [0];
   for (let i = 0; i < w * h; i++) {
-    if (label[i] || rgba[i * 4 + 3] < 40) continue;
+    if (label[i] || mask[i] < 40) continue;
     const id = sizes.length; let n = 0; label[i] = id; stack.push(i);
-    while (stack.length) { const k = stack.pop(), x = k % w; n++; for (const j of [x ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w]) if (j >= 0 && j < w * h && !label[j] && rgba[j * 4 + 3] >= 40) { label[j] = id; stack.push(j); } }
+    while (stack.length) { const k = stack.pop(), x = k % w; n++; for (const j of [x ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w]) if (j >= 0 && j < w * h && !label[j] && mask[j] >= 40) { label[j] = id; stack.push(j); } }
     sizes.push(n);
   }
-  const most = Math.max(...sizes), gone = sizes.map((n) => n > 0 && n < most * 0.12);
+  const most = Math.max(...sizes), gone = sizes.map((n) => n > 0 && n < most * least);
   if (!gone.some(Boolean)) return 0;
-  for (let i = 0; i < w * h; i++) if (gone[label[i]]) rgba[i * 4 + 3] = 0;
+  for (let i = 0; i < w * h; i++) if (gone[label[i]]) mask[i] = 0;
   return gone.filter(Boolean).length;
 }
 
-// The part of a picture to look at again more closely: everyone who was found, with some room around them.
-// Nothing if nobody was, or if they already fill most of the picture.
-export function closeUp(mask, side) {
-  let x0 = side, x1 = -1, y0 = side, y1 = -1;
-  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) if (mask[y * side + x] > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  if (x1 < 0) return null;
-  const more = 0.14 * Math.max(x1 - x0, y1 - y0) + 4, a = Math.max(0, x0 - more) / side, b = Math.max(0, y0 - more) / side, c = Math.min(side, x1 + 1 + more) / side, d = Math.min(side, y1 + 1 + more) / side;
-  return (c - a) * (d - b) > 0.7 ? null : [a, b, c - a, d - b];
+// Overlapping parts of a picture. People further away are found by looking at these one at a time.
+export const partsOf = (w, h) => [0, 0.25].flatMap((b) => [0, 0.25, 0.5].map((a) => (w >= h ? [a, b, 0.5, 0.75] : [b, a, 0.75, 0.5])));
+
+// How far down the picture the feet of the biggest person are, or 0 when they can't be seen: someone who sits, is cut off
+// by a table or runs out of the picture has no feet to stand on the floor with.
+export function footing(mask, side, [W, H]) {
+  const label = new Uint8Array(side * side), stack = []; let best = null;
+  for (let i = 0; i < mask.length; i += 5) {
+    if (label[i] || mask[i] < 128) continue; const g = { n: 0, x0: side, x1: 0, y0: side, y1: 0 }; label[i] = 1; stack.push(i);
+    while (stack.length) { const k = stack.pop(), x = k % side, y = (k - x) / side; g.n++; if (x < g.x0) g.x0 = x; if (x > g.x1) g.x1 = x; if (y < g.y0) g.y0 = y; if (y > g.y1) g.y1 = y; for (const j of [x ? k - 1 : -1, x < side - 1 ? k + 1 : -1, k - side, k + side]) if (j >= 0 && j < mask.length && !label[j] && mask[j] > 127) { label[j] = 1; stack.push(j); } }
+    if (!best || g.n > best.n) best = g;
+  }
+  if (!best || best.y1 > 0.975 * side || best.n < mask.length * 0.006) return 0;
+  return ((best.y1 - best.y0) * H) > 2.3 * (best.x1 - best.x0) * W ? (best.y1 + 1) / side : 0;
+}
+
+// The parts of a picture to look at again more closely: everyone who was found, with some room around them, people who
+// touch or overlap together. Nothing if nobody was found, or if they already fill most of the picture.
+export function closeUps(mask, side, most = 4) {
+  const label = new Uint8Array(side * side), stack = []; let list = [];
+  for (let i = 0; i < mask.length; i += 3) {
+    if (label[i] || mask[i] < 128) continue; const g = { n: 0, x0: side, x1: 0, y0: side, y1: 0 }; label[i] = 1; stack.push(i);
+    while (stack.length) { const k = stack.pop(), x = k % side, y = (k - x) / side; g.n++; if (x < g.x0) g.x0 = x; if (x > g.x1) g.x1 = x; if (y < g.y0) g.y0 = y; if (y > g.y1) g.y1 = y; for (const j of [x ? k - 1 : -1, x < side - 1 ? k + 1 : -1, k - side, k + side]) if (j >= 0 && j < mask.length && !label[j] && mask[j] > 127) { label[j] = 1; stack.push(j); } }
+    if (g.n > mask.length * 0.0012) list.push(g);
+  }
+  if (!list.length) return [];
+  const join = (a, b) => ({ x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) }), size = (g) => (g.x1 - g.x0 + 1) * (g.y1 - g.y0 + 1);
+  // Joins the two that lose least by it, as long as they overlap or there are too many.
+  for (;;) {
+    let best = null; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const loss = size(join(list[i], list[j])) / (size(list[i]) + size(list[j])); if (!best || loss < best.loss) best = { loss, i, j }; }
+    if (!best || (list.length <= most && best.loss > 1.12)) break; const both = join(list[best.i], list[best.j]); list = list.filter((_, k) => k !== best.i && k !== best.j); list.push(both);
+  }
+  const boxes = list.map((g) => { const more = 0.14 * Math.max(g.x1 - g.x0, g.y1 - g.y0) + 4, a = Math.max(0, g.x0 - more) / side, b = Math.max(0, g.y0 - more) / side; return [a, b, Math.min(side, g.x1 + 1 + more) / side - a, Math.min(side, g.y1 + 1 + more) / side - b]; });
+  return boxes.length === 1 && boxes[0][2] * boxes[0][3] > 0.7 ? [] : boxes;
+}
+
+// Squares of the picture where a head is likely: the top of everyone who was found. In pixels: [middle x, middle y, side].
+export function headSpots(mask, side, [W, H]) {
+  const label = new Int32Array(side * side), stack = [], spots = [], kx = W / side, ky = H / side;
+  for (let i = 0; i < mask.length; i += 3) {
+    if (label[i] || mask[i] < 128) continue; const id = spots.length + 1, g = { n: 0, x0: side, y0: side, x1: 0, y1: 0 }; label[i] = id; stack.push(i);
+    while (stack.length) { const k = stack.pop(), x = k % side, y = (k - x) / side; g.n++; g.x0 = Math.min(g.x0, x); g.x1 = Math.max(g.x1, x); g.y0 = Math.min(g.y0, y); g.y1 = Math.max(g.y1, y); for (const j of [x ? k - 1 : -1, x < side - 1 ? k + 1 : -1, k - side, k + side]) if (j >= 0 && j < mask.length && !label[j] && mask[j] > 127) { label[j] = id; stack.push(j); } }
+    g.id = id; spots.push(g);
+  }
+  return spots.filter((g) => g.n > mask.length * 0.004).sort((a, b) => b.n - a.n).slice(0, 4).flatMap((g) => {
+    // People who touch count as one, so every peak along the top is a likely head.
+    const top = []; for (let x = g.x0; x <= g.x1; x++) { let y = g.y0; while (y <= g.y1 && label[y * side + x] !== g.id) y++; top.push(y); }
+    const high = (g.y1 - g.y0) * ky, r = Math.max(2, Math.round((high * 0.09) / kx)), out = [];
+    // How big the head under a peak is: a head is about as far down as it is wide where the neck begins.
+    const head = (x, y) => { for (let d = 3; d < g.y1 - y; d++) { const row = (y + d) * side; let l = x, r = x; if (label[row + x] !== g.id) continue; while (l > g.x0 && label[row + l - 1] === g.id) l--; while (r < g.x1 && label[row + r + 1] === g.id) r++; if ((r - l + 1) * kx <= d * ky * 1.02) return Math.min(d * ky, high * 0.55); } return high * 0.3; };
+    for (let i = 0; i < top.length; i++) { const y = top[i]; if (y > g.y1 || y * ky > g.y0 * ky + high * 0.4) continue; let peak = true; for (let j = Math.max(0, i - r); j <= Math.min(top.length - 1, i + r); j++) if (top[j] < y || (top[j] === y && j < i)) { peak = false; break; } if (peak) { let end = i; while (end + 1 < top.length && top[end + 1] === y) end++; const x = g.x0 + Math.round((i + end) / 2), d = head(x, y); out.push([x * kx, y * ky + d * 0.55, d * 2, y]); } }
+    return out.sort((a, b) => a[3] - b[3]).slice(0, 3).map(([x, y, s]) => [x, y, s]);
+  });
 }
 
 // Where the people are in a set of masks, as parts of the picture, or null if there is nobody.
@@ -133,6 +183,24 @@ export function whereabouts(mask, [w, h]) {
   rows.forEach((c, y) => { if (c > 0.01 * w * n) { y0 = Math.min(y0, y); y1 = y; } });
   return { x0: x0 / w, x1: (x1 + 1) / w, y0: y0 / h, y1: (y1 + 1) / h };
 }
+
+// Each person who stands apart from the others the whole time, from left to right, or an empty list. `mask`: one look or more,
+// joined. `span` is the part of the picture, from side to side, with that person and nobody else.
+export function soloists(mask, side) {
+  const n = mask.length / (side * side), cols = new Uint32Array(side), list = []; for (let i = 0; i < mask.length; i++) if (mask[i] > 127) cols[i % side]++;
+  for (let x = 0, from = -1, gap = 0; x <= side; x++) {
+    if (x < side && cols[x] > 0.02 * side * n) { if (from < 0) from = x; gap = 0; } else if (from >= 0 && (++gap > side * 0.015 || x === side)) { list.push([from, x - gap + 1]); from = -1; }
+  }
+  const out = list.map(([x0, x1]) => { const rows = new Uint32Array(side); let all = 0; for (let i = 0; i < mask.length; i++) { const x = i % side; if (mask[i] > 127 && x >= x0 && x < x1) { rows[Math.floor(i / side) % side]++; all++; } }
+    const on = [...rows.keys()].filter((y) => rows[y] > 0.015 * side * n); return { x0: x0 / side, x1: x1 / side, y0: on[0] / side, y1: (on.at(-1) + 1) / side, all }; }).filter((b) => b.y1 - b.y0 > 0.15 && b.all > 0.008 * mask.length);
+  return out.length > 1 ? out.map(({ x0, x1, y0, y1 }, i) => ({ x0, x1, y0, y1, span: [i ? (out[i - 1].x1 + x0) / 2 : 0, i < out.length - 1 ? (x1 + out[i + 1].x0) / 2 : 1] })) : [];
+}
+// A group that would be small in the finished video, because everyone has to fit in side by side.
+export const crowded = ({ box, solos = [] }, size, frameSize) => !!box && solos.length > 1 && ((box.y1 - box.y0) * standIn(size, frameSize, box).h) / size[1] < 0.55;
+// Who a shot is about. A crowded group takes turns: one person after another, then everyone, unless a table cuts them off.
+export const turnOf = (n, look, size, frameSize) => { const all = [...(look.solos || []), ...(look.box?.adrift ? [] : [look.box])]; return crowded(look, size, frameSize) ? all[n % all.length] : look.box; };
+// Only the part of a mask with that one person.
+export function onlyIn(mask, side, [a, b]) { const out = mask.slice(), x0 = Math.round(a * side), x1 = Math.round(b * side); for (let y = 0; y < side; y++) { out.fill(0, y * side, y * side + x0); out.fill(0, y * side + x1, (y + 1) * side); } return out; }
 
 // How tall the people are, as a part of the picture. Very small ones are too rough to cut out.
 export const TOO_SMALL = 0.3;
@@ -154,7 +222,8 @@ export function towardsPeople(cuts, seconds, seen) {
   });
 }
 
-// Stands the people on the floor of the new place, as big as fits without cutting anyone off.
+// Stands the people on the floor of the new place, as big as fits without cutting anyone off. `box.adrift`: they are cut off by
+// something in the clip, such as a table, so that edge goes to the bottom of the picture.
 export function standIn([W, H], [w, h], box) {
   const fit = Math.min(W / w, H / h), cover = Math.max(W / w, H / h);
   // In a close-up the head touches the top of the clip, so the clip has to fill the frame.
@@ -166,19 +235,60 @@ export function standIn([W, H], [w, h], box) {
   else if (box.x0 < 0.02 && box.x1 < 0.98) x = 0;
   else if (box.x1 > 0.98 && box.x0 > 0.02) x = W - sw;
   else x = Math.min(W - sw, Math.max(0, x));
-  return { w: sw, h: sh, x: Math.round(x), y: sh > H ? Math.round(Math.min(0, Math.max(H - sh, 0.07 * H - box.y0 * sh))) : H - sh };
+  return { w: sw, h: sh, x: Math.round(x), y: box.adrift ? Math.round(H - box.y1 * sh) : sh > H ? Math.round(Math.min(0, Math.max(H - sh, 0.07 * H - box.y0 * sh))) : H - sh };
 }
 
-// The whole picture, as big as fits. In a finished video it jumps forward a little on every cut.
-export function fitBox([W, H], [w, h], zoom = 1) {
-  const fits = Math.min(W / w, H / h), k = (Math.abs(w / h - W / H) < 0.01 ? Math.max(W / w, H / h) : fits) * zoom;
+// The whole picture, as big as fits.
+export function fitBox([W, H], [w, h]) {
+  const fits = Math.min(W / w, H / h), k = Math.abs(w / h - W / H) < 0.01 ? Math.max(W / w, H / h) : fits;
   return { w: w * k, h: h * k, x: (W - w * k) / 2, y: (H - h * k) / 2 };
 }
-// Where the title goes when it's left to us: big and behind the people if their heads leave room for it, lower down if
-// their faces are right at the top, and near the top when nobody was cut out.
-export function titleSpot([W, H], frameSize, box, fx) {
-  if (fx.titleAt !== 'auto') return fx.titleAt === 'behind' && !box ? 'top' : fx.titleAt;
-  if (!box) return 'top';
-  const p = standIn([W, H], frameSize, box), z = fx.size / 100, head = (p.y + p.h - (1 - box.y0) * p.h * z) / H + fx.y / 100;
-  return head > 0.15 ? 'behind' : 'low';
+
+// ---- Framing: the camera comes closer and goes back again from shot to shot, like in a real music video ----
+const PATTERNS = { mixed: [0, 1, 0.35, 2, 0, 0.6, 1.4], wide: [0], close: [1, 2, 1.5, 2] };
+// `box`: where the people are in the clip. `placed`: where the clip goes, in pixels. `sharp`: how many dots of the finished
+// video each dot of the clip already covers. Returns how much closer to go, around which point, and where that point ends up.
+export function framing(n, style, box, placed, [W, H], sharp = 1) {
+  const list = PATTERNS[style] || PATTERNS.mixed, step = list[n % list.length]; if (!box || (!step && !box.span)) return null;
+  const top = (placed.y + box.y0 * placed.h) / H, low = (placed.y + box.y1 * placed.h) / H, x = (placed.x + ((box.x0 + box.x1) / 2) * placed.w) / W, tall = Math.min(1, low) - Math.max(0, top), wide = ((box.x1 - box.x0) * placed.w) / W;
+  if (tall <= 0) return null;
+  // Someone seen from head to toe can come much closer than someone who already fills the picture. Never so close that it looks soft.
+  const head = Math.max(0, top) + tall * (low < 0.985 || tall > 0.8 ? 0.1 : 0.28), alone = box.span ? 0.62 / tall : 1; // one person out of a group fills the picture
+  const near = Math.min(Math.max(alone, 1 + step * (tall > 0.55 && wide < 0.45 ? 0.42 : 0.13)), Math.max(1, (box.span ? 3.4 : 2.4) / sharp), wide > 0.75 ? 1.12 : Math.max(1.12, 1.04 / wide)); if (near < 1.03) return null;
+  const side = n % 2 ? 0.035 : -0.035;
+  const eye = Math.min(0.44, Math.max(head, 0.3 + 0.06 * near)); // where the head goes, unless that would show an edge that has to stay out of sight
+  return { zoom: near, from: [x, head], to: [x + (0.5 - x) * Math.min(1, near - 0.75) + side * (near - 1) * 2, box.adrift ? Math.max(eye, 1.005 - (low - head) * near) : eye] };
 }
+
+// ---- Words ----
+// Where the title goes when it's left to us: half on each side of someone in the middle, stacked in the empty side when they
+// stand to one side, big and behind them if it stays readable, and otherwise low, where it never covers a face.
+export function titleSpot([W, H], frameSize, box, fx, solos) {
+  const year = fx.titleKind === 'year' || fx.titleKind === 'song', p = box && standIn([W, H], frameSize, box), z = fx.size / 100;
+  if (fx.titleAt !== 'auto') return { at: fx.titleAt === 'behind' && !box ? 'top' : fx.titleAt };
+  if (!box || (W < H * 0.9 && crowded({ box, solos }, [W, H], frameSize))) return { at: 'low' };
+  const mid = p.x + p.w / 2 + (fx.x / 100) * W, x0 = (mid + (box.x0 - 0.5) * p.w * z) / W, x1 = (mid + (box.x1 - 0.5) * p.w * z) / W, head = (p.y + p.h - (1 - box.y0) * p.h * z) / H + fx.y / 100, left = x0 - 0.03, right = 0.97 - x1;
+  if (W >= H * 0.9) {
+    if (year && left > 0.2 && right > 0.2 && Math.min(left, right) > 0.6 * Math.max(left, right)) return { at: 'sides', x0, x1 };
+    if (Math.max(left, right) > 0.32) return { at: left > right ? 'left' : 'right', x0, x1 };
+  }
+  return { at: head > 0.24 ? 'behind' : 'low' };
+}
+
+// The visitor's own lines, one after the other, each starting on a beat. `every`: beats per line, or 0 to share the video out.
+// Returns [{ words, from, to, times }]: when each line shows and when each of its words lights up.
+export function timeWords(text, { beats, duration, revealAt }, every = 0) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 40), begin = (revealAt ?? 0) + (revealAt == null ? 0 : 0.35), marks = beats.filter((t) => t >= begin && t < duration - 0.3); if (!lines.length) return [];
+  const snap = (t) => marks.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), marks[0] ?? t), starts = [];
+  for (let i = 0; i < lines.length; i++) { const t = every ? marks[i * every] : lines.length > marks.length ? begin + ((duration - begin) * i) / lines.length : snap(begin + ((duration - begin) * i) / lines.length); if (t == null || t >= duration - 0.3) break; if (!starts.length || t > starts.at(-1)) starts.push(t); }
+  const step = marks.length > 1 ? marks[1] - marks[0] : 0.5;
+  return starts.map((from, i) => {
+    const to = Math.min(duration, starts[i + 1] ?? (every ? from + every * step : duration)), words = lines[i].split(/\s+/), inside = marks.filter((t) => t >= from - 0.01 && t < to - 0.1), half = inside.flatMap((t, k) => [t, t + ((inside[k + 1] ?? t + step) - t) / 2]).filter((t) => t < to - 0.05), pool = inside.length >= words.length ? inside : half.length >= words.length ? half : null;
+    return { words, from, to, times: words.map((_, k) => (pool ? pool[Math.min(k, pool.length - 1)] : from + ((to - from) * 0.75 * k) / words.length)) };
+  });
+}
+// Which line shows at a time, and how many of its words are lit.
+export const wordsAt = (lines, time) => { const l = lines.find((x) => time >= x.from - 1e-3 && time < x.to); return l && { line: l, lit: l.times.filter((t) => t <= time + 1e-3).length }; };
+
+// ---- Trimming ----
+export const lengthOf = (c) => (c.photo ? MAX_SECONDS : c.to - c.from);

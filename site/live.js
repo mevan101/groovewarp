@@ -5,11 +5,14 @@ import { PRESETS, tidy, usePreset } from './lib/settings.js';
 import { findBeats, RATE } from './lib/beats.js';
 import { Hold, areaOf, handShape, shapeOf, windowOf } from './lib/hands.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
-import { buildControls, buildPresets, buildTabs, card } from './controls.js';
+import { PLAIN, outfit, tidyWear } from './lib/wardrobe.js';
+import { buildControls, buildPresets, buildTabs, buildWardrobe, card, naked } from './controls.js';
+import { Dresser, lightOn, softly } from './dress.js';
 import { Stage, motion } from './stage.js';
 import { Effects, PALETTES } from './effects.js';
 import { startTracker } from './tracker.js';
-import { drawTitle, drawFrame, loadTitle, FONT } from './title.js';
+import { drawTitle, drawFrame, loadTitle, fontOf } from './title.js';
+import { hand } from './take.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -23,10 +26,10 @@ const MODES = [
   ['sparks', 'Sparks', 'Close your fist, then open it.', 1],
   ['draw', 'Draw in the air', 'Point with one finger to draw. Make a fist to wipe it.', 1],
 ];
-const stored = () => { try { return JSON.parse(localStorage.getItem('live-settings')); } catch { return null; } };
+const stored = (name = 'live-settings') => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
 // The people stay where they are, so the light stays on their fingers. The camera stays still for the same reason.
 const FIXED = { size: 100, x: 0, y: 0, move: 'none' };
-const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, inside: false, track: null, song: null, bpm: 110, beats: null, title: null, fx: { ...tidy(stored()), ...FIXED } };
+const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, inside: false, track: null, song: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
 const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), outline = canvas(), layer = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
 let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
 const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8);
@@ -69,14 +72,14 @@ function setScene(scene, announce = true) {
   const c = PLACE_COLOURS[placeFor(scene)], root = document.documentElement.style;
   ['--bg', '--panel', '--lamp'].forEach((n, i) => root.setProperty(n, c[i]));
   $('places').querySelector('label').style.backgroundImage = `url(${thumbUrl(placeFor(scene))})`;
-  loadTitle(scene.look, scene.decade).then(() => { if (announce && state.scene === scene) state.title = { at: performance.now() / 1000, canvas: null }; });
+  dressUp(); loadTitle(scene, scene.decade).then(() => { if (announce && state.scene === scene) state.title = { at: performance.now() / 1000, canvas: null }; });
   loadPlace();
 }
 $('era').onchange = () => setScene(SCENES.find((s) => s.id === $('era').value));
 const nextDecade = () => { const list = [...new Set(SCENES.map((s) => s.decade))], d = list[(list.indexOf(state.scene.decade) + 1) % list.length]; setScene(SCENES.find((s) => s.decade === d)); };
 const pickPlace = (v) => { state.place = v; loadPlace(); };
 $('places').append(card('where', 'scene', 'Suits the scene', thumbUrl('disco'), true, pickPlace), card('where', 'own', 'Where I am', null, false, pickPlace), ...PLACE_NAMES.map((n) => card('where', n, PLACE_LABELS[n].replace(/^an? /, '').replace(/^./, (x) => x.toUpperCase()), thumbUrl(n), false, pickPlace)));
-buildTabs($('tabs'));
+buildTabs($('tabs'), (id) => { state.tab = id; hint(); });
 const shows = []; let saving = 0;
 function setFx(change) {
   state.fx = { ...state.fx, ...change, ...FIXED }; shows.forEach((f) => f());
@@ -85,6 +88,25 @@ function setFx(change) {
 }
 for (const r of document.querySelectorAll('[data-group]')) shows.push(buildControls(r, r.dataset.group, () => state.fx, (id, v) => setFx({ [id]: v }), ['size', 'x', 'y', 'move', 'cutStyle']));
 buildPresets($('presets'), Object.keys(PRESETS), (n) => setFx(usePreset(state.fx, n)));
+// ---- Clothes of the time ----
+const slots = buildWardrobe($('slots'), (change) => { state.wear = { ...state.wear, ...change }; dressUp(); try { localStorage.setItem('live-wear', JSON.stringify([state.wear])); } catch { /* private mode */ } });
+let worn = [], light = null;
+$('shuffle').onclick = () => { if (naked(state.wear)) state.wear = { ...PLAIN }; else state.mix++; dressUp(); };
+// Works out what to put on, and fetches it. Until it is there, the old clothes stay on.
+let fitting = 0;
+async function dressUp() {
+  const run = ++fitting, year = state.scene.decade, next = outfit(state.scene, year + 5, 0, state.wear, state.mix);
+  slots({ scene: state.scene, year: year + 5, choice: state.wear, mix: state.mix });
+  if (stage && next.length) try { await (stage.dresser ||= new Dresser(stage)).load(next.map((w) => w.id)); } catch (e) { if (run === fitting) hint(e.message); return; }
+  if (run === fitting) worn = next;
+}
+// Puts them on whoever is in the picture that was just handed to the stage.
+function putOn(picture) {
+  if (!found.face || !worn.length || !stage.dresser) { light = null; return; }
+  light = softly(light, lightOn(picture, found.face, picture.width, picture.height));
+  stage.dress([{ points: found.face, show: 1, light, wear: worn }], found.hands);
+}
+
 setFx({}); setScene(state.scene, false);
 
 // Each tip goes away after a few seconds, so it doesn't sit in front of anyone's hands.
@@ -104,7 +126,7 @@ async function begin(open) {
     await video.play();
     const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.round((n * k) / 2) * 2);
     for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
-    stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; await loadPlace(); poster();
+    stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; await loadPlace(); poster(); dressUp();
     track ||= await startTracker(); fx.net = track.mesh;
     $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; hint();
     if (!looping) { looping = true; watch(); requestAnimationFrame(show); }
@@ -147,10 +169,10 @@ async function watch() {
   for (;;) {
     if (document.hidden || video.readyState < 2) { await new Promise((r) => setTimeout(r, 120)); continue; }
     film(cam);
-    try { found = await track(cam, state.fx.face !== 'none' || state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
+    try { found = await track(cam, state.fx.face !== 'none' || state.fx.mouth !== 'none' || worn.length > 0 || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
     shapes = found.hands.map(shapeOf); trace(found); fresh++;
     // Keep the very picture that was looked at, so outlines and people stay together.
-    seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); seenAt = fresh;
+    seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); putOn(seen); stage.people(outline, true, 0.1); seenAt = fresh;
     if (state.mode === 'trail') fx.remember(seen, outline, hues(performance.now() / 1000));
     act(performance.now() / 1000); hint();
     await new Promise((r) => setTimeout(r));
@@ -177,7 +199,8 @@ function show(ms) {
   if (!fresh || document.hidden || ms < next) return;
   const f = state.fx, now = ms / 1000, dt = Math.min(0.1, now - before); before = now;
   const W = view.width, H = view.height, u = Math.min(W, H) / 540, { beat, pulse } = musicNow(now), colours = hues(now), o = { u, dt, pulse, time: now, colours, amount: f.amount / 100, facePower: f.facePower / 100, mouth: f.mouth, fade: { slow: 10, fast: 2 }[f.fade] };
-  const today = state.mode === 'window' && !state.inside, used = today ? { ...f, beat: 'none', frame: 'none' } : player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
+  // While the visitor picks clothes, a place or a look, the whole picture shows them, not only the window.
+  const picking = ['clothes', 'place', 'look'].includes(state.tab) && found.hands.length < 2 && !recorder, today = state.mode === 'window' && !state.inside && !picking, used = today ? { ...f, beat: 'none', frame: 'none' } : player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
   fx.set({ thickness: f.thick / 100, glowing: f.glow / 100 });
   if (state.set) stage.place(`${state.set.key}|${W}x${H}`, (b) => state.set.draw(W, H, b));
   if (used.frame !== 'none') stage.still('border', `${f.frame}${W}${H}${state.scene.decade}`, () => drawFrame(W, H, f.frame, state.scene.decade));
@@ -187,7 +210,7 @@ function show(ms) {
   // On a slow device that one is shown too, or everything drawn on a face or hand would trail behind it.
   const late = found.took > 90, newest = late ? seen : layer;
   if ((!cut || today) && !late) film(layer); else if (today) layer.getContext('2d').drawImage(seen, 0, 0, layer.width, layer.height);
-  if (!cut) { stage.picture(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); seenAt = fresh; }
+  if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
   const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now }));
   // Slow graphics get fewer pictures, which leaves time for following the hands. One slow picture must not hold up the next for long.
   next = cost > 12 ? ms + cost + Math.min(900, 2 * Math.min(cost, usual)) : 0; usual = cost;
@@ -207,7 +230,6 @@ function show(ms) {
     // A hand in front of the face stays in front of what is drawn on it.
     const g = layer.getContext('2d'); g.clearRect(0, 0, W, H);
     if (['mesh', 'mirror', 'neon', 'glitter'].includes(f.face)) fx[f.face](g, found.face, o);
-    if (f.face === 'glasses') fx.glasses(g, found.face, state.scene.decade);
     if (f.face !== 'none') { g.save(); g.globalCompositeOperation = 'destination-out'; found.hands.forEach((h) => handShape(g, h)); g.restore(); pen.drawImage(layer, 0, 0); }
     fx.sing(found.face, o);
   }
@@ -222,7 +244,7 @@ function show(ms) {
   if (state.title) {
     const age = now - state.title.at, a = Math.min(1, age / 0.2, (2.2 - age) / 0.4);
     if (a <= 0 && age > 1) state.title = null;
-    else if (a > 0) { state.title.canvas ||= drawTitle(W, H, { main: `${state.scene.decade}s`, small: state.scene.label, font: FONT[state.scene.look] }); pen.globalAlpha = a; pen.drawImage(state.title.canvas, 0, 0); pen.globalAlpha = 1; }
+    else if (a > 0) { state.title.canvas ||= drawTitle(W, H, { main: `${state.scene.decade}s`, small: state.scene.label, font: fontOf(state.scene) }); pen.globalAlpha = a; pen.drawImage(state.title.canvas, 0, 0); pen.globalAlpha = 1; }
   }
   const white = 1 - (now - (state.flash ?? -9)) / 0.35;
   if (white > 0) { pen.globalAlpha = white; pen.fillStyle = '#fff'; pen.fillRect(0, 0, W, H); pen.globalAlpha = 1; }
@@ -282,6 +304,8 @@ function toggleRecord() {
     $('take').src = $('save').href = URL.createObjectURL(file); $('save').download = file.name; $('done').showModal(); $('take').play().catch(() => {});
     const t = state.track; $('credit').hidden = !t; if (t) $('credit').textContent = `Music: ${t.title} by ${t.by}, ${LICENCES[t.licence]}.${t.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}`;
     $('share').hidden = !navigator.canShare?.({ files: [file] }); $('share').onclick = () => navigator.share({ files: [file] }).catch(() => {});
+    $('edit').hidden = !window.caches || performance.now() - began < 3000; // the editor needs two seconds of picture
+    $('edit').onclick = async () => { if (await hand(file)) location.href = './?take'; else $('edit').textContent = "Couldn't pass it on. Save it first, then add it."; };
   };
   r.start(500); $('clock').textContent = '0:00'; $('clock').hidden = false; $('record').textContent = 'Stop recording'; $('record').classList.add('on');
 }

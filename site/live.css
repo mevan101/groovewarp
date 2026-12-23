@@ -3,9 +3,6 @@
 .gate h1 { font-size: clamp(25px, 3.6vw, 48px); max-width: 17ch; }
 .gate p { max-width: 46ch; }
 .gate #gateNote:empty { display: none; }
-.button:has(input) { position: relative; display: grid; place-items: center; overflow: hidden; }
-.button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
-.button:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
 .gate .button.quiet { border-color: var(--soft); }
 .hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: 90%; padding: 8px 14px; border-radius: 8px; background: rgb(0 0 0 / .72); text-align: center; }
 .rec { position: absolute; right: 14px; top: 14px; padding: 5px 12px; border-radius: 6px; background: #c3122f; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -22,5 +19,8 @@
   .modes { display: flex; }
   .modes label { width: 122px; }
   .gate p { font-size: 15px; }
+  /* The welcome is as tall as its words need, with the picture behind it. */
+  .gate:not([hidden]) { position: relative; min-height: 38dvh; }
+  .screen:has(.gate:not([hidden])) #show { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; }
 }
 .modes span { left: 0; right: 0; bottom: 0; padding: 16px 9px 7px; background: linear-gradient(transparent, rgb(8 5 12 / .92) 55%); }

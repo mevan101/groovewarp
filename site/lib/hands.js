@@ -132,12 +132,17 @@ export class Follow {
     for (const t of this.known) {
       const size = palmSize(t.points), reach = size * (2.5 + 6 * (now - t.at)); let best = -1, d = reach;
       left.forEach((h, i) => { const e = far(palmOf(h), palmOf(t.points)); if (e < d) { d = e; best = i; } });
-      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; next.push(t); }
+      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure = true; next.push(t); }
       else if (now - t.at < hold) next.push(t);
     }
-    for (const h of left) next.push(start(h, now));
-    this.known = next.sort((a, b) => b.at - a.at).slice(0, 2);
-    return this.known.map((t) => t.points);
+    for (const h of left) next.push({ ...start(h, now), sure: !this.onNeck(palmOf(h)) });
+    this.known = next.sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2);
+    return this.known.filter((t) => t.sure).map((t) => t.points);
+  }
+  // Creases on a neck can look like a hand for a moment, so one that turns up there has to be seen twice.
+  onNeck(p) {
+    const f = this.last?.points; if (!f) return false; const dx = f[152].x - f[10].x, dy = f[152].y - f[10].y, l = dx * dx + dy * dy, x = p.x - f[152].x, y = p.y - f[152].y;
+    const down = (x * dx + y * dy) / l, side = Math.abs(x * dy - y * dx) / l; return down > -0.15 && down < 0.9 && side < 0.5;
   }
   face(found, now) {
     const t = this.last;

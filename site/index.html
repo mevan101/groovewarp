@@ -8,7 +8,7 @@
 <meta property="og:description" content="Step into the year of your song. Free, no watermark, and your videos stay on your device.">
 <meta property="og:image" content="https://mevan101.github.io/groovewarp/site/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="description" content="Pick a song and take your video back to its time. Free music, 24 places and 185 scenes, no account, no watermark, and your video stays on your device.">
+<meta name="description" content="Pick a song and take your video back to its time. Clothes of the time, free music, 24 places and 185 scenes, no account, no watermark, and your video stays on your device.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://musicbrainz.org https://itunes.apple.com; img-src 'self' blob: data:; media-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#120718">
@@ -28,13 +28,17 @@
     <h1>Step into the year of your song</h1>
     <div class="screen" id="previewWrap">
       <canvas id="preview" width="1000" height="562" role="img" aria-label="A dancer in the scene you picked"></canvas>
-      <label class="drop" id="videoDrop"><input type="file" id="video" accept="video/*" multiple disabled><b>Add your videos</b><span>Free, no watermark, and they stay on this device</span></label>
+      <canvas id="making" hidden aria-hidden="true"></canvas>
+      <label class="drop" id="videoDrop" for="video"><b>Add your videos or photos</b><span id="dropNote">Free, no watermark, and they stay on this device</span></label>
     </div>
+    <div class="strip" id="clips" role="group" aria-label="Your clips" hidden></div>
     <div class="transport">
       <button type="button" id="play" aria-pressed="false" disabled>Play</button>
       <p id="nowPlaying"></p>
-      <button type="button" class="quiet" id="today" aria-pressed="false">Show today</button>
-      <span class="seg" role="radiogroup" aria-label="Shape" id="shapes"></span>
+      <button type="button" class="quiet" id="surprise">Surprise me</button>
+      <button type="button" class="quiet" id="undo" disabled>Undo</button>
+      <button type="button" class="quiet" id="redo" disabled>Redo</button>
+      <button type="button" class="quiet" id="today" aria-pressed="false" hidden>Show today</button>
     </div>
     <p id="previewNote" role="status"></p>
     <div class="time">
@@ -75,10 +79,18 @@
         <h2>Where you are</h2>
         <div class="places" id="places" role="radiogroup" aria-label="Place"></div>
         <div class="rows" data-group="room"></div>
+      </div>
+
+      <div class="page" id="page-wardrobe" data-tab="Clothes" hidden>
+        <div class="who" id="who" role="radiogroup" aria-label="Who to dress" hidden></div>
+        <p class="note" id="wearNote" role="status"></p>
+        <div class="pair"><button type="button" id="shuffle">Another outfit</button><button type="button" class="quiet" id="undress">Take it all off</button></div>
+        <div id="slots"></div>
+        <div class="rows"><label class="tick"><input type="checkbox" id="ownColour">Pick the colour of hats, frames and ties</label><label id="wearColourWrap" hidden>Colour<input type="color" id="wearColour" value="#c0392b"></label></div>
         <details class="more"><summary>What this scene wore</summary><dl id="details"></dl></details>
         <details class="more">
-          <summary>Change the clothes too</summary>
-          <p class="note">This page changes the place, the light and the film. To change clothes and hair as well, run your clip through our free Google Colab notebook first.</p>
+          <summary>Change whole outfits, dresses and suits too</summary>
+          <p class="note">This page adds hats, glasses, jewellery and moustaches. For full dresses and suits, run your clip through our free Google Colab notebook first.</p>
           <ol>
             <li><a href="https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb" target="_blank" rel="noopener">Open the notebook in Google Colab</a> and pick the free T4 GPU.</li>
             <li>Paste in the description below and run it on a clip of adults who agreed.</li>
@@ -94,27 +106,47 @@
         </details>
       </div>
 
-      <div class="page" id="page-people" data-tab="People" hidden><div class="rows" data-group="people"></div></div>
-
       <div class="page" id="page-effects" data-tab="Effects" hidden>
-        <h2>Styles</h2>
-        <div class="presets" id="presets"></div>
+        <h2>One tap styles</h2>
+        <div class="presets pictures" id="presets"></div>
         <h2>Beat and air</h2>
         <div class="rows" data-group="extra"></div>
         <h2>Film</h2>
         <div class="rows" data-group="film"></div>
+        <h2>The people</h2>
+        <p class="note">Drag people in the preview to move them.</p>
+        <div class="rows" data-group="people"></div>
       </div>
 
-      <div class="page" id="page-title" data-tab="Title" hidden><div class="rows" data-group="title"></div></div>
+      <div class="page" id="page-title" data-tab="Words" hidden>
+        <h2>Title</h2>
+        <div class="rows" data-group="title"></div>
+        <h2>Words on the beat</h2>
+        <div class="rows" data-group="words"></div>
+      </div>
 
-      <div class="page" id="page-video" data-tab="Timing" hidden>
+      <div class="page" id="page-clips" data-tab="Clips" hidden>
+        <label class="drop flat" id="moreDrop"><input type="file" id="video" accept="video/*,image/*" multiple disabled><b>Add videos or photos</b><span id="clipNote">Up to 20. The video takes turns between them, in this order.</span></label>
+        <div id="clipEdit" hidden>
+          <h2 id="clipName"></h2>
+          <div class="trim" id="trim"><canvas id="film" aria-hidden="true"></canvas><i id="kept" aria-hidden="true"></i><input type="range" id="trimFrom" min="0" step="0.1" aria-label="Start of the clip"><input type="range" id="trimTo" min="0" step="0.1" aria-label="End of the clip"></div>
+          <p class="note" id="trimOut" role="status"></p>
+          <div class="pair"><button type="button" class="quiet" id="earlier">Move earlier</button><button type="button" class="quiet" id="later">Move later</button><button type="button" class="quiet" id="twice">Use it twice</button><button type="button" class="quiet" id="remove">Remove</button></div>
+        </div>
+        <label class="button quiet" id="filmNow" hidden>Film with this phone<input type="file" id="film-now" accept="video/*" capture="user"></label>
+        <p class="note">Nothing filmed yet? <a href="live.html">Record yourself with the live camera</a>, with effects that follow your hands.</p>
+      </div>
+
+      <div class="page" id="page-video" data-tab="Video" hidden>
         <div class="rows">
+          <div class="field"><b>Shape</b><span class="seg wide" role="radiogroup" aria-label="Shape" id="shapes"></span></div>
           <label>Length <output id="secOut"></output><input type="range" id="seconds" min="2" max="60" value="15"></label>
           <label>Cut the video<select id="cut"><option value="4">Every 4 beats</option><option value="2">Every 2 beats</option><option value="1">Every beat</option><option value="8">Every 8 beats</option><option value="0">Don't cut it</option></select></label>
           <label class="tick"><input type="checkbox" id="reveal" checked>Start as it looks today, then go back in time on the beat</label>
           <label id="startWrap">Song starts at (seconds)<input id="songStart" type="number" min="0" step="0.1" placeholder="Loudest part"></label>
           <label id="soundWrap">Sound<select id="sound"><option value="song">Put the song in the video</option><option value="later">Silent, I'll add a song in another app</option></select></label>
-          <label id="origWrap" hidden>Keep the clip's own sound <output id="origOut">0%</output><input type="range" id="orig" min="0" max="100" value="0"></label>
+          <label id="origWrap" hidden>Keep the clips' own sound <output id="origOut">0%</output><input type="range" id="orig" min="0" max="100" value="0"></label>
+          <label>Picture quality<select id="quality"><option value="720">HD, quicker to make</option><option value="1080">Full HD, sharper and slower</option></select></label>
         </div>
       </div>
     </div>
@@ -122,20 +154,21 @@
       <button id="make" disabled>Make the video</button>
       <button type="button" class="quiet" id="stop" hidden>Stop</button>
       <progress id="bar" max="1" value="0" hidden aria-label="Progress"></progress>
-      <p id="status" role="status">Add a video to start.</p>
+      <p id="status" role="status">Add a video or photo to start.</p>
     </div>
   </section>
 </main>
 
-<dialog id="result" aria-label="Your video">
+<dialog id="result" aria-labelledby="ready">
+  <h2 id="ready"></h2>
   <video id="player" controls playsinline loop></video>
   <p id="facts"></p>
   <p id="credit" hidden></p>
-  <div class="done"><a id="save" class="button" download="groovewarp.mp4">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button><button type="button" class="quiet" id="again">Keep editing</button></div>
+  <div class="done"><a id="save" class="button" download="groovewarp.mp4">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button><button type="button" class="quiet" id="another">Try another time</button><button type="button" class="quiet" id="again">Keep editing</button></div>
 </dialog>
 
 <footer>
-  <p>Your videos and songs never leave this device. Only a song title and artist you type are sent, to MusicBrainz and Apple's iTunes search, to find the year. Post only videos and music you have the right to use.</p>
+  <p>Your videos, photos and songs never leave this device. Only a song title and artist you type are sent, to MusicBrainz and Apple's iTunes search, to find the year. Post only videos and music you have the right to use.</p>
   <a href="https://github.com/mevan101/groovewarp">Source code</a> <a href="https://github.com/mevan101/groovewarp/blob/main/site/music/CREDITS.md">Music credits</a> <a href="vendor/licenses.txt">Free tools used</a>
 </footer>
 <script type="module" src="app.js"></script>

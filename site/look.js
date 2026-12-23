@@ -7,14 +7,17 @@ const at = (f) => new URL(f, import.meta.url).href;
 // Beside the page the browser only takes scripts written as modules; on the page itself, only the other kind.
 const kind = typeof WorkerGlobalScope !== 'undefined' ? 'module_internal' : 'internal';
 const FILES = { wasmLoaderPath: at(`./vendor/vision/vision_wasm_${kind}.js`), wasmBinaryPath: at(`./vendor/vision/vision_wasm_${kind}.wasm`) };
-const surface = (w, h) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); return Object.assign(document.createElement('canvas'), { width: w, height: h }); };
+export const surface = (w, h) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); return Object.assign(document.createElement('canvas'), { width: w, height: h }); };
 // The mask is worked out at this many dots along the longer side.
 const MASK = 320, NEAR = 320;
 
 // The lines between face points, as pairs. In the whole net, three in a row make a triangle.
 export const MESH = Object.fromEntries(['TESSELATION', 'FACE_OVAL', 'LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS'].map((n) => [n, FaceLandmarker[`FACE_LANDMARKS_${n}`].map((l) => [l.start, l.end])]));
 
-export async function openEyes() {
+// Some devices only pretend to have graphics hardware. That is slower, and can stop the trackers.
+export const softwareOnly = () => { try { const g = surface(1, 1).getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); const name = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /swiftshader|llvmpipe|software|basic render/i.test(name); } catch { return true; } };
+// How to start and end a finder.
+export async function toolbox() {
   // A module only runs once, and the library throws its starter away after each use, so it is handed back here.
   const starter = kind === 'module_internal' ? (await import(FILES.wasmLoaderPath)).default : null;
   // Every finder needs its own link to the graphics chip. Beside the page a browser allows only four at once and silently
@@ -24,6 +27,11 @@ export async function openEyes() {
   const unlink = (c) => c?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
   const make = async (Kind, model, delegate, o) => { if (starter) self.ModuleFactory = starter; const canvas = link(), t = await Kind.createFromOptions(FILES, { canvas, baseOptions: { modelAssetPath: at(`./models/${model}`), delegate }, ...o }); return Object.assign(t, { link: canvas }); };
   const end = (t) => { if (!t) return; try { t.close(); } catch { /* it had already stopped */ } try { unlink(t.link); } catch { /* already gone */ } };
+  return { make, end };
+}
+
+export async function openEyes() {
+  const { make, end } = await toolbox();
   const small = { a: surface(2, 2), b: surface(NEAR, NEAR), c: surface(16, 16), d: surface(2, 2) };
   const all = async (delegate) => ({
     delegate,
@@ -105,9 +113,7 @@ export async function openEyes() {
   // Graphics hardware is usually far quicker, but not everywhere, so both are timed and the better one stays.
   const time = () => { const c = surface(640, 360), best = [Infinity, Infinity]; c.getContext('2d').fillRect(0, 0, 640, 360); for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.people.segmentForVideo(c, tick()).close(); const m = performance.now(); eyes.face.detect(c); eyes.hands.detect(c); if (i) { best[0] = Math.min(best[0], m - t); best[1] = Math.min(best[1], performance.now() - t); } } eyes.outline = best[0]; return best[1]; };
   let quick = Infinity;
-  // Some devices only pretend to have graphics hardware. That is slower, and can stop the trackers.
-  const real = () => { try { const g = surface(1, 1).getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); const name = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return !/swiftshader|llvmpipe|software|basic render/i.test(name); } catch { return false; } };
-  if (real()) try { eyes = await all('GPU'); quick = time(); } catch (e) { console.warn(e); shut(eyes); eyes = null; }
+  if (!softwareOnly()) try { eyes = await all('GPU'); quick = time(); } catch (e) { console.warn(e); shut(eyes); eyes = null; }
   if (quick > 70) {
     const had = eyes; shut(had); eyes = null;
     try { eyes = await all('CPU'); if (time() > quick) { shut(eyes); eyes = null; } } catch (e) { shut(eyes); eyes = null; if (!had) throw e; }

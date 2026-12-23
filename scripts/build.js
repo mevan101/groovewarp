@@ -10,9 +10,7 @@ mkdirSync(at('site/vendor/mediabunny'));
 cpSync(at('node_modules/mediabunny/dist/bundles/mediabunny.min.mjs'), at('site/vendor/mediabunny/mediabunny.js'));
 // The page has no bundler, so this file has to say where its neighbour is.
 writeFileSync(at('site/vendor/mediabunny/aac.js'), readFileSync(at('node_modules/@mediabunny/aac-encoder/dist/bundles/mediabunny-aac-encoder.min.mjs'), 'utf8').replaceAll('from"mediabunny"', 'from"./mediabunny.js"'));
-mkdirSync(at('site/vendor/people'));
-for (const f of ['.js', '.binarypb', '.tflite', '_solution_simd_wasm_bin.js', '_solution_simd_wasm_bin.wasm', '_solution_simd_wasm_bin.data', '_solution_wasm_bin.js', '_solution_wasm_bin.wasm']) cpSync(at(`node_modules/@mediapipe/selfie_segmentation/selfie_segmentation${f}`), at(`site/vendor/people/selfie_segmentation${f}`));
-// The live camera's trackers. The browser picks one of the two kinds: on the page, or beside it.
+// The finders for people, faces and hands. The browser picks one of the two kinds: on the page, or beside it.
 mkdirSync(at('site/vendor/vision'));
 cpSync(at('node_modules/@mediapipe/tasks-vision/vision_bundle.mjs'), at('site/vendor/vision/vision.js'));
 for (const kind of ['internal', 'module_internal']) for (const f of ['js', 'wasm']) cpSync(at(`node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_${kind}.${f}`), at(`site/vendor/vision/vision_wasm_${kind}.${f}`));
@@ -27,14 +25,15 @@ Mediabunny ${version('mediabunny')} and its AAC encoder, MPL-2.0. Only the impor
 https://github.com/Vanilagy/mediabunny
 License: https://www.mozilla.org/MPL/2.0/
 
-MediaPipe Selfie Segmentation ${version('@mediapipe/selfie_segmentation')} and Tasks Vision ${version('@mediapipe/tasks-vision')} by Google, Apache-2.0, unmodified. So are the
-hand, face and people models in site/models, from https://ai.google.dev/edge/mediapipe/solutions/models:
+MediaPipe Tasks Vision ${version('@mediapipe/tasks-vision')} by Google, Apache-2.0, unmodified. So are the
+hand, face and people models in site/models, from https://ai.google.dev/edge/mediapipe/solutions/models, and the
+reference face in site/wardrobe/face.bin, which was only packed smaller by scripts/face.mjs:
 https://www.apache.org/licenses/LICENSE-2.0
 
 @ffmpeg/ffmpeg ${version('@ffmpeg/ffmpeg')}, MIT:
 ${readFileSync(at('node_modules/@ffmpeg/ffmpeg/LICENSE'), 'utf8')}
 `;
-for (const f of ['limelight', 'shrikhand', 'vt323', 'archivo-black']) {
+for (const f of ['limelight', 'shrikhand', 'vt323', 'archivo-black', 'monoton', 'pacifico', 'righteous', 'rye', 'press-start-2p', 'permanent-marker', 'bungee-inline']) {
   cpSync(at(`node_modules/@fontsource/${f}/files/${f}-latin-400-normal.woff2`), at(`site/vendor/fonts/${f}.woff2`));
   notes += `\n${f} font:\n${readFileSync(at(`node_modules/@fontsource/${f}/LICENSE`), 'utf8')}\n`;
 }

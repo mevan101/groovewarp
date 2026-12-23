@@ -2,15 +2,20 @@
 
 **[Open Groovewarp](https://mevan101.github.io/groovewarp/)**
 
-Take your video back to the time of a song. Pick a song, and Groovewarp finds the year it came out and
-the scene it belonged to (disco, punk, golden-age hip-hop and so on), puts the people in your videos in a place from that time, cuts on the beat and makes it look like it was filmed back then.
+Take your videos and photos back to the time of a song. Pick a song, and Groovewarp finds the year it came out and
+the scene it belonged to (disco, punk, golden-age hip-hop and so on), dresses the people for it, puts them in a place from that time, cuts on the beat and makes it look like it was filmed back then.
 
+- Hats, glasses, jewellery and moustaches from the 1920s to today, as 3D models that follow every face. Each person can wear something else
 - 50 free tracks from the 1920s to today are built in, all public domain, CC0 or free with credit. You can also use your own song
 - 24 places, from a jazz cellar to a festival, each a 3D set built for this site, with lights that change on the beat. Or use your own picture
 - 185 scenes and 231 music styles to pick from, from tango and qawwali to grime and amapiano
-- Controls for people (size, position, copies, neon outline), film look, beat effects, things in the air, frames, cuts and titles, with eight ready-made styles
+- Clips and photos together, in any order, each trimmed, doubled or removed
+- Lyrics or captions that appear word by word on the beat
+- One-tap styles, each shown on your own picture, and controls for people, film look, beat effects, things in the air, frames, cuts and titles
+- Undo, redo, a button that surprises you, and settings that are still there after closing the page
 - The year can stand behind the people
-- Live camera: a window to another decade, an energy ball, light strings, a finger piano, colour trails, tracking lines, sparks and air drawing, plus five face effects
+- Live camera: the same clothes and places, a window to another decade, an energy ball, light strings, a finger piano, colour trails, tracking lines, sparks and air drawing, plus face effects. A recording can go straight on to the editor
+- Tall, square or wide, in 720p or 1080p
 - Free, with no account and no watermark
 - Runs inside your browser, so your videos never leave your device
 - Plays a moment of your own video in the scene, with the music, before you make anything
@@ -36,9 +41,10 @@ run `npm run build` and commit `site/vendor`.
 
 GitHub Pages is free but isn't allowed for commercial software, so move the site if you ever charge for it.
 
-## Change the clothes too
+## Whole outfits
 
-The app changes the place and how the picture looks, not what people wear.
+The site adds hats, glasses, jewellery and moustaches. It doesn't change dresses, suits or hair, because no free
+model that does this well runs inside a browser yet.
 [The Colab notebook](https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb)
 changes clothes, hair and background on a free Google GPU, at up to 480p. Add its result to the app
 afterwards. Use it only on videos of adults who agreed.
@@ -57,12 +63,15 @@ afterwards. Use it only on videos of adults who agreed.
   - `engine.js`: reads the files and saves the finished video with the browser's own video tools
   - `backdrops.js`, `places/`: the 24 places, and which scene each one suits
   - `controls.js`, `player.js`: the sliders and tabs, and the music player
-  - `people.js`: finds people with Google's MediaPipe
+  - `studio.js`: finds people and faces in clips and photos with Google's MediaPipe, and keeps their outlines steady
+  - `dress.js`, `lib/pose.js`, `lib/wardrobe.js`, `wardrobe/`: how a face is turned, what was worn when, and the 3D models that are drawn on it
+  - `title.js`: the lettering of each time, captions and frames
+  - `take.js`: hands a live recording to the editor
   - `live.html`, `live.js`: the live camera page
   - `tracker.js`, `look.js`, `look-worker.js`, `models/`: follow hands, the face and people with Google's MediaPipe, beside the page; `lib/hands.js` keeps them steady and reads hand signs
   - `effects.js`: everything drawn on hands and faces
   - `convert.js`: turns files the browser can't read into ones it can, with ffmpeg
-- `sets/`: the 3D sets and the dancer as Python code for Blender, and how to render them again
+- `sets/`: the 3D sets, the wardrobe and the dancer as Python code for Blender, and how to render them again
 - `colab/groovewarp.ipynb`: the clothing change
 - `docs/research.md`: market, hosting, models, licenses and what to do next
 
@@ -72,11 +81,14 @@ makes real videos in Chromium and needs Playwright.
 ## Limits
 
 - Finding people works best with one to a few people fairly close to the camera. Groups further away work too but take longer, and very distant people can be cut out wrongly. Things they hold can disappear, and edges can be rough around hair and fast moves.
+- Clothes need a face that is turned to the camera at least a little. The live camera dresses one person at a time.
+- In a group shot, people who sit behind a table can seem to float. "Where I filmed" under Place avoids that.
+- The 185 scenes share 24 places. They differ in clothes, lettering, colours and film look.
 - The Colab notebook has not been run on real footage yet.
 - Speed depends on the graphics chip. Keep the page open while it works.
 - It was tested in Chromium and in WebKit, the engine Safari uses, on Linux. It has not been tested in Firefox or on a real phone yet.
 - The live camera needs a fairly recent phone or computer to feel smooth, and good light helps it see hands.
-- Videos are 60 seconds and 720p at most, and the song should keep a steady tempo.
+- Videos are 60 seconds at most, and the song should keep a steady tempo.
 - The song databases are sometimes busy, and some songs come back with a reissue date. The year can be set by hand.
 - The scenes cover many countries but describe each in broad strokes.
 - Before a public launch: terms, a contact address, and advice on music rights.

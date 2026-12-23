@@ -210,31 +210,5 @@ export class Effects {
     g.restore();
   }
 
-  // Glasses people wore in each decade, held to the face by the corners of the eyes.
-  glasses(g, face, decade) {
-    const a = face[33], b = face[263], d = Math.hypot(b.x - a.x, b.y - a.y), eye = d * 0.35;
-    const styles = {
-      1920: ['round', '#2a2320', 'rgba(255,255,255,.08)', 0.05], 1930: ['round', '#b08d4a', 'rgba(255,255,255,.08)', 0.045], 1940: ['round', '#4a3222', 'rgba(255,255,255,.08)', 0.08],
-      1950: ['cat', '#c2283c', 'rgba(20,20,30,.45)', 0.1], 1960: ['round', '#f4f0e6', 'rgba(15,15,20,.78)', 0.14], 1970: ['drop', '#d9a441', 'rgba(190,95,20,.55)', 0.045],
-      1980: ['bars', '#ff3d9a', 'rgba(0,0,0,0)', 0.1], 1990: ['oval', '#22252b', 'rgba(70,20,110,.6)', 0.05], 2000: ['wide', '#c9d3e6', 'rgba(70,130,220,.5)', 0.04], 2010: ['square', '#15161a', 'rgba(255,255,255,.06)', 0.12], 2020: ['narrow', '#101114', 'rgba(5,5,8,.88)', 0.06],
-    };
-    const [kind, frame, glass, thick] = styles[decade] || styles[1970];
-    g.save(); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2); g.rotate(Math.atan2(b.y - a.y, b.x - a.x));
-    g.lineWidth = thick * d; g.strokeStyle = frame; g.lineJoin = 'round';
-    for (const s of [-1, 1]) {
-      const x = s * d * 0.33, w = eye, p = new Path2D();
-      if (kind === 'round') p.arc(x, 0, w * 0.82, 0, 7);
-      else if (kind === 'oval') p.ellipse(x, 0, w * 0.82, w * 0.5, 0, 0, 7);
-      else if (kind === 'drop') { p.moveTo(x - w * 0.85, -w * 0.5); p.quadraticCurveTo(x, -w * 0.72, x + w * 0.85, -w * 0.5); p.quadraticCurveTo(x + w * 0.95, w * 0.5, x + s * w * 0.15, w * 0.95); p.quadraticCurveTo(x - w * 0.95, w * 0.6, x - w * 0.85, -w * 0.5); }
-      else if (kind === 'cat') { p.moveTo(x - s * w * 0.8, -w * 0.4); p.lineTo(x + s * w * 1.2, -w * 0.85); p.quadraticCurveTo(x + s * w * 0.9, w * 0.6, x, w * 0.6); p.quadraticCurveTo(x - s * w * 0.8, w * 0.5, x - s * w * 0.8, -w * 0.4); }
-      else { const hh = { bars: 0.62, wide: 0.5, square: 0.62, narrow: 0.34 }[kind] * w, ww = (kind === 'wide' ? 0.98 : 0.88) * w; p.roundRect(x - ww, -hh, ww * 2, hh * 2, hh * 0.35); }
-      g.fillStyle = glass; g.fill(p); g.stroke(p);
-      if (kind === 'bars') for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(x - w * 0.85, k * w * 0.23); g.lineTo(x + w * 0.85, k * w * 0.23); g.lineWidth = thick * d * 0.62; g.stroke(); g.lineWidth = thick * d; }
-      // The arm towards the ear.
-      g.beginPath(); g.moveTo(x + s * w * 0.84, -w * 0.22); g.lineTo(s * d * 0.78, -w * 0.2); g.stroke();
-    }
-    g.beginPath(); g.moveTo(-d * 0.33 + eye * 0.8, -eye * 0.2); g.quadraticCurveTo(0, -eye * 0.42, d * 0.33 - eye * 0.8, -eye * 0.2); g.stroke();
-    g.restore();
-  }
   clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); }
 }

@@ -17,14 +17,18 @@
     "@ffmpeg/core": "0.13.0",
     "@ffmpeg/ffmpeg": "0.13.0",
     "@fontsource/archivo-black": "^5.0.0",
+    "@fontsource/bungee-inline": "^5.3.1",
     "@fontsource/limelight": "^5.0.0",
+    "@fontsource/monoton": "^5.3.1",
+    "@fontsource/pacifico": "^5.3.1",
+    "@fontsource/permanent-marker": "^5.3.1",
+    "@fontsource/press-start-2p": "^5.3.1",
+    "@fontsource/righteous": "^5.3.1",
+    "@fontsource/rye": "^5.3.1",
     "@fontsource/shrikhand": "^5.0.0",
     "@fontsource/vt323": "^5.0.0",
     "@mediabunny/aac-encoder": "1.66.8",
     "@mediapipe/tasks-vision": "0.10.35",
     "mediabunny": "1.66.8"
-  },
-  "devDependencies": {
-    "@mediapipe/selfie_segmentation": "0.1.1675465747"
   }
 }

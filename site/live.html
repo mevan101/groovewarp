@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Groovewarp Live</title>
-<meta name="description" content="Open a window to another decade with your hands. Free camera effects that follow your hands and face, in your browser.">
+<meta name="description" content="Open a window to another decade with your hands. Hats, glasses and jewellery of the time, and effects that follow your hands and face. Free, in your browser.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src blob: mediastream:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#120718">
 <link rel="icon" href="icon.png">
@@ -40,11 +40,16 @@
         <div class="rows" data-group="hands"></div>
         <details class="more" open><summary>Hand signs</summary>
           <dl id="signs">
-            <dt>Peace</dt><dd>Hold it to jump to the next decade.</dd>
+            <dt>Peace</dt><dd>Hold it to jump to the next decade, with other clothes.</dd>
             <dt>Thumb up</dt><dd>Hold it to start or stop recording.</dd>
             <dt>Fist</dt><dd>Gathers sparks. Open your hand to throw them. In Draw, it wipes your drawing.</dd>
           </dl>
         </details>
+      </div>
+      <div class="page" id="page-clothes" data-tab="Clothes" hidden>
+        <div class="pair"><button type="button" id="shuffle">Another outfit</button><button type="button" class="quiet" id="undress">Take it all off</button></div>
+        <div id="slots"></div>
+        <div class="rows"><label class="tick"><input type="checkbox" id="ownColour">Pick the colour of hats, frames and ties</label><label id="wearColourWrap" hidden>Colour<input type="color" id="wearColour" value="#c0392b"></label></div>
       </div>
       <div class="page" id="page-face" data-tab="Face" hidden><div class="rows" data-group="face"></div></div>
       <div class="page" id="page-place" data-tab="Place" hidden>
@@ -73,7 +78,7 @@
     </div>
   </section>
 </main>
-<dialog id="done" aria-label="Your recording"><video id="take" controls playsinline loop></video><p id="credit" class="note" hidden></p><div class="done"><a id="save" class="button">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button><button type="button" class="quiet" id="again">Back to the camera</button></div></dialog>
+<dialog id="done" aria-label="Your recording"><video id="take" controls playsinline loop></video><p id="credit" class="note" hidden></p><div class="done"><a id="save" class="button">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button><button type="button" class="quiet" id="edit" hidden>Edit this video</button><button type="button" class="quiet" id="again">Back to the camera</button></div></dialog>
 <script type="module" src="live.js"></script>
 </body>
 </html>
