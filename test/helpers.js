@@ -17,6 +17,7 @@ export const pcm = (f) => { const b = execFileSync('ffmpeg', ['-loglevel', 'erro
 // The same render code as the page, run by this computer's ffmpeg.
 export const tools = {
   run: async (args) => { ff('-nostdin', ...args); },
+  runAll: async (jobs, onDone) => { for (const [i, j] of jobs.entries()) { ff('-nostdin', ...j.args); onDone(i); } },
   probe: async (args) => execFileSync('ffprobe', args, { encoding: 'utf8' }),
   read: (p) => readFile(p),
   write: (p, b) => writeFile(p, b),

@@ -58,7 +58,12 @@ export async function lookupSong(title, artist, fetchJson = get, gapMs = 1100) {
   if (!names.length && tracks.length) tracks = tracks.filter((t) => t.artistName === tracks[0].artistName);
 
   // Reissues and remasters carry late dates, so the earliest date is the real one.
-  const years = [...recs.map((r) => r['first-release-date']), ...tracks.map((t) => t.releaseDate)].map((d) => parseInt(d, 10)).filter((y) => y > 1890);
+  // Shop dates are sometimes too early as well, so they don't count once several recordings agree
+  // the song is known.
+  const yearsOf = (dates) => dates.map((d) => parseInt(d, 10)).filter((y) => y > 1890);
+  const known = yearsOf(recs.map((r) => r['first-release-date']));
+  const sure = known.length >= 3;
+  const years = sure ? known : [...known, ...yearsOf(tracks.map((t) => t.releaseDate))];
   if (!years.length) {
     if (!reached || !it) throw new Error('The song databases are busy. Try again in a minute.');
     return null;
@@ -70,7 +75,7 @@ export async function lookupSong(title, artist, fetchJson = get, gapMs = 1100) {
     artist: who?.name || recs[0]?.['artist-credit']?.[0]?.name || tracks[0].artistName,
     year: Math.min(...years),
     genres: hint ? [...genres, hint] : genres,
-    unsure: !recs.length, // shop dates alone are often reissue dates
+    unsure: !sure,
     place: hint ? countryName.of(who.country) : '',
   };
 }

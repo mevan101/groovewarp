@@ -4,8 +4,6 @@ import { LOOKS } from './looks.js';
 
 export const FPS = 30;
 const SAFE_IN = ['-protocol_whitelist', 'file'];
-const QUICK = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12']; // for files we throw away
-
 // Film grain is slow to compress. In a browser this is about 3 times faster than the "veryfast"
 // preset, for a similar file size and quality.
 const FINAL = ['-c:v', 'libx264', '-preset', 'ultrafast', '-x264-params', 'cabac=1', '-crf', '25'];
@@ -14,11 +12,15 @@ export const probeArgs = (file) => ['-v', 'error', ...SAFE_IN, '-of', 'json', '-
 export function readProbe(text) {
   const j = JSON.parse(text);
   const video = j.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  // Phones often store upright video sideways with a note to turn it.
+  const turned = Math.abs(video?.side_data_list?.find((s) => s.rotation != null)?.rotation || 0) % 180 === 90;
+  const [n, d] = (video?.sample_aspect_ratio || '1:1').split(':').map(Number);
+  const size = [Math.round((video?.width || 0) * (n > 0 && d > 0 ? n / d : 1)), video?.height || 0];
   return {
     duration: Number(video?.duration || j.format.duration) || 0,
     hasVideo: !!video,
     hasAudio: j.streams.some((s) => s.codec_type === 'audio'),
-    size: [video?.width || 0, video?.height || 0],
+    size: turned ? size.reverse() : size,
     transfer: video?.color_transfer,
     tags: Object.fromEntries(Object.entries(j.format.tags || {}).map(([k, v]) => [k.toLowerCase(), v])),
   };
@@ -65,20 +67,10 @@ export function planShots(durations, clipDur, beats, beatsPerCut) {
 
 export const SHAPES = { original: null, tall: [720, 1280], square: [960, 960], wide: [1280, 720] };
 
-export const joinArgs = (files, out) => [...files.flatMap((f) => [...SAFE_IN, '-i', f]),
-  '-filter_complex', `${files.map((_, i) => `[${i}:v]`).join('')}concat=n=${files.length}[v]`, '-map', '[v]', ...QUICK, out];
-
-export function assembleArgs(src, out, cuts, info, size) {
-  const pick = cuts.map((c) => `between(n,${c.start},${c.end - 1})`).join('+');
-  const hdr = ['arib-std-b67', 'smpte2084'].includes(info.transfer)
-    ? ['zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv'] : [];
-  const vf = [`fps=${FPS}`, `select='${pick}'`, `setpts=N/${FPS}/TB`,
-    // Shrink first: everything after this is much quicker on a smaller picture.
-    "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))'", 'crop=trunc(iw/2)*2:trunc(ih/2)*2', ...hdr, 'format=yuv420p'].join(',');
-  // Never crop people out: the whole picture stays, over a blurred copy that fills the frame.
-  const wh = size?.join(':'), small = size?.map((n) => n / 4).join(':');
-  const graph = size ? `[0:v:0]${vf},setsar=1,split[a][b];[a]scale=${small}:force_original_aspect_ratio=increase,crop=${small},gblur=sigma=7,eq=brightness=-0.08,scale=${wh}[bg];[b]scale=${wh}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]` : `[0:v:0]${vf},setsar=1[v]`;
-  return [...SAFE_IN, '-i', src, '-filter_complex', graph, '-map', '[v]', '-an', '-r', String(FPS), ...QUICK, out];
+// The frame size for a video that keeps its own shape: at most 1280 on the long side, even numbers.
+export function fitSize([w, h]) {
+  const k = Math.min(1, 1280 / Math.max(w, h));
+  return [w, h].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
 }
 
 // The moment to go back in time: the strong beat closest to three seconds in.
@@ -88,24 +80,67 @@ export function pickReveal(duration, beats, beatsPerCut) {
   return strong.reduce((best, t) => (best == null || Math.abs(t - aim) < Math.abs(best - aim) ? t : best), null) ?? aim;
 }
 
+const TITLE_SECONDS = 3.5;
+const HDR = ['arib-std-b67', 'smpte2084'];
+
+// Splits the shots into short pieces that can be made at the same time and in any order.
+// Each knows its place in its clip (`from`) and in the finished video (`at`), in frames.
+export function planPieces(shots, longest, reveal = null) {
+  const flip = reveal == null ? 0 : Math.round(reveal * FPS);
+  const pieces = [];
+  let at = 0;
+  shots.forEach((cuts, clip) => cuts.forEach(({ start, end }) => {
+    const total = end - start;
+    const stops = [0, total];
+    if (flip > at && flip < at + total) stops.push(flip - at);
+    stops.sort((a, b) => a - b);
+    for (let i = 1; i < stops.length; i++) {
+      const len = stops[i] - stops[i - 1], n = Math.ceil(len / longest);
+      for (let k = 0; k < n; k++) {
+        const a = stops[i - 1] + Math.round((len * k) / n), b = stops[i - 1] + Math.round((len * (k + 1)) / n);
+        pieces.push({ clip, from: start + a, frames: b - a, at: at + a, old: at + a >= flip, flash: reveal != null && at + a === flip });
+      }
+    }
+    at += total;
+  }));
+  return pieces;
+}
+
+// Never crop people out: the whole picture stays, over a blurred copy that fills the frame.
+function fill([w, h], [iw, ih]) {
+  if (Math.abs(iw / ih - w / h) < 0.01) return `scale=${w}:${h}`;
+  const small = `${Math.round(w / 8) * 2}:${Math.round(h / 8) * 2}`;
+  return `split[a][b];[a]scale=${small}:force_original_aspect_ratio=increase,crop=${small},gblur=sigma=7,eq=brightness=-0.08,scale=${w}:${h},setsar=1[bg];`
+    + `[b]scale=${w}:${h}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`;
+}
+
+export function pieceArgs({ src, info, piece, size, look, title, titleAt = 0, out }) {
+  const { from, frames, at, old, flash } = piece;
+  // Shrink first: everything after this is much quicker on a smaller picture.
+  const [w, h] = fitSize(info.size);
+  const hdr = HDR.includes(info.transfer) ? ['zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv'] : [];
+  // A clip can end a frame early, so its last frame is held if needed.
+  const base = [`fps=${FPS}:start_time=0`, `tpad=stop=-1:stop_mode=clone`, `trim=end_frame=${frames}`, `scale=${w}:${h}`, ...hdr, 'format=yuv420p', 'setsar=1', fill(size, [w, h]), 'format=yuv420p'];
+  if (old) base.push(...LOOKS[look], 'format=yuv420p');
+  const inputs = [...SAFE_IN, '-ss', (from / FPS).toFixed(4), '-i', src];
+  let graph = `[0:v:0]${base.join(',')}`;
+  const start = at / FPS - titleAt, end = start + frames / FPS;
+  if (title && old && end > 0 && start < TITLE_SECONDS) {
+    inputs.push('-loop', '1', '-framerate', String(FPS), '-t', String(TITLE_SECONDS), '-i', title);
+    // The title runs on its own clock, so it looks the same however the video was split.
+    graph += `[pic];[1:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st=${TITLE_SECONDS - 0.4}:d=0.4:alpha=1,trim=start=${Math.max(0, start).toFixed(4)},setpts=PTS-STARTPTS+${Math.max(0, -start).toFixed(4)}/TB[title];[pic][title]overlay=0:0:eof_action=pass,format=yuv420p`;
+  }
+  if (flash) graph += ',fade=t=in:st=0:d=0.3:c=white';
+  return [...inputs, '-filter_complex', `${graph},setsar=1[v]`, '-map', '[v]', '-an', '-frames:v', String(frames), '-r', String(FPS), ...FINAL, out];
+}
+
+// Puts the pieces together without compressing them again, and adds the sound.
 // `song` and `original` are optional: without either, the video is silent.
-// `reveal` is when the untouched picture turns into the period look, or null for the look throughout.
-export function finishArgs({ video, song, original, caption, out, look, songStart = 0, duration, originalVolume = 0, reveal = null }) {
-  const inputs = [['-i', video]];
+export const listOf = (files) => files.map((f) => `file '${f}'\n`).join('');
+export function joinArgs({ list, song, original, out, songStart = 0, duration, originalVolume = 0 }) {
+  const inputs = [['-f', 'concat', '-safe', '0', '-i', list]];
   const add = (...a) => inputs.push(a) - 1;
   const graph = [];
-  let styled = `[0:v]fps=${FPS}`;
-  if (reveal != null) { graph.push(`${styled},split[now][old]`); styled = '[old]null'; }
-  styled += `,${LOOKS[look].join(',')},format=yuv420p`;
-  if (caption) {
-    const from = (reveal ?? 0) + 0.15, to = Math.min(from + 3.5, duration);
-    const n = add('-loop', '1', '-framerate', String(FPS), '-t', String(duration), '-i', caption);
-    graph.push(`[${n}:v]format=rgba,fade=t=in:st=${from}:d=0.3:alpha=1,fade=t=out:st=${to - 0.4}:d=0.4:alpha=1[title]`, `${styled}[pic]`);
-    styled = '[pic][title]overlay=0:0,format=yuv420p'; // after the look, so it stays bright
-  }
-  if (reveal == null) graph.push(`${styled}[v]`);
-  else graph.push(`${styled},fade=t=in:st=${reveal}:d=0.3:c=white[then]`, `[then][now]overlay=0:0:enable='lt(t,${reveal})',format=yuv420p[v]`);
-
   const sounds = [];
   if (song) {
     const n = add('-ss', String(songStart), '-t', String(duration), ...SAFE_IN, '-i', song), fade = Math.min(1, duration / 4);
@@ -117,6 +152,6 @@ export function finishArgs({ video, song, original, caption, out, look, songStar
   }
   if (sounds.length === 1) graph.push(`${sounds[0]}[a]`);
   if (sounds.length === 2) graph.push(`${sounds[0]}[m]`, `${sounds[1]}[o]`, '[m][o]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]');
-  return [...inputs.flat(), '-filter_complex', graph.join(';'), '-map', '[v]', ...(sounds.length ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : ['-an']),
-    '-t', String(duration), ...FINAL, '-movflags', '+faststart', out];
+  return [...inputs.flat(), ...(sounds.length ? ['-filter_complex', graph.join(';'), '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : ['-map', '0:v', '-an']),
+    '-c:v', 'copy', '-t', String(duration), '-movflags', '+faststart', out];
 }

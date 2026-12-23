@@ -44,7 +44,12 @@ test('song lookup: first release, exact title, right artist, country clue', asyn
     }
     return { results: [{ trackName: 'Song - 2017 Remaster', artistName: 'Band', releaseDate: '2017-01-01', primaryGenreName: 'Pop' }, { trackName: 'Son', artistName: 'Band', releaseDate: '1960' }, { trackName: 'Song', artistName: 'Someone Else', releaseDate: '1950' }] };
   };
-  assert.deepEqual(await lookupSong('Song', 'Band', fake, 0), { title: 'Söng', artist: '竹内', year: 1984, genres: ['Pop', 'city pop', 'japanese'], unsure: false, place: 'Japan' });
+  assert.deepEqual(await lookupSong('Song', 'Band', fake, 0), { title: 'Söng', artist: '竹内', year: 1984, genres: ['Pop', 'city pop', 'japanese'], unsure: true, place: 'Japan' });
+  const shop = (dates) => async (u) => (u.includes('itunes') ? { results: [{ trackName: 'Song', artistName: 'Band', releaseDate: '1969-01-01' }] }
+    : u.includes('/artist?') ? { artists: [] } : { recordings: dates.map((d) => ({ title: 'Song', 'first-release-date': d })) });
+  const year = async (dates) => { const { year: y, unsure } = await lookupSong('Song', 'Band', shop(dates), 0); return [y, unsure]; };
+  assert.deepEqual(await year(['1983', '1975', '1991']), [1975, false], 'a wrong shop date is ignored');
+  assert.deepEqual(await year(['1983']), [1969, true]);
   await assert.rejects(lookupSong('Song', 'Band', async () => { throw new Error('down'); }, 0), /reach/);
 });
 

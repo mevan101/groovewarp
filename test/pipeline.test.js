@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { pickReveal } from '../site/lib/render.js';
+import { pickReveal, planPieces } from '../site/lib/render.js';
 import { transform } from '../site/lib/pipeline.js';
 import { dir, ff, video, song, tools, info, colour } from './helpers.js';
 
@@ -54,4 +54,21 @@ test('several clips of different shapes become one vertical video', async () => 
   assert.deepEqual(p.size, [720, 1280]);
   assert.ok(Math.abs(p.duration - 7) < 0.1, String(p.duration));
   assert.deepEqual((await info((await make({ videos: [video, tall], seconds: 4 })).out)).size, [640, 360]);
+});
+
+test('pieces cover every frame once and change at the right moment', () => {
+  const shots = [[{ start: 0, end: 100 }, { start: 200, end: 230 }], [{ start: 5, end: 170 }]];
+  const pieces = planPieces(shots, 45, 2);
+  let at = 0;
+  for (const p of pieces) { assert.equal(p.at, at); assert.ok(p.frames > 0 && p.frames <= 45); assert.equal(p.old, p.at >= 60); at += p.frames; }
+  assert.equal(at, 295);
+  assert.deepEqual(pieces.filter((p) => p.flash).map((p) => p.at), [60]);
+  assert.ok(planPieces(shots, 45).every((p) => p.old && !p.flash));
+});
+
+test('upright phone video stored sideways stays upright', async () => {
+  const side = join(dir, 'side.mp4');
+  ff('-display_rotation', '90', '-i', video, '-c', 'copy', side);
+  assert.deepEqual((await info(side)).size, [360, 640]);
+  assert.deepEqual((await info((await make({ videos: [side], seconds: 2 })).out)).size, [360, 640]);
 });

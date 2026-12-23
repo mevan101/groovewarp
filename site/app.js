@@ -1,13 +1,13 @@
 import { SCENES, pickScene, describeScene } from './lib/eras.js';
 import { lookupSong } from './lib/song.js';
 import { MAX_CLIPS } from './lib/pipeline.js';
-import { look, render, cancel } from './browser.js';
+import { look, render, cancel, openPreview, preview } from './browser.js';
 import { drawTitle } from './title.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { videos: [], song: null, scene: null, busy: false, uploads: 0 };
 // Seconds of work for each second of video, learned from the last one made on this device.
-let pace = Number(localStorage.getItem('pace')) || 8;
+let pace = Number(localStorage.getItem('pace')) || 3;
 
 const say = (el, text, bad = false) => { el.textContent = text; el.classList.toggle('bad', bad); };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -27,6 +27,29 @@ function refresh() {
   if (state.busy || state.uploads) return;
   const wait = Math.ceil((real * pace) / 60);
   say($('status'), need || `${real < secs ? `The video will be ${real.toFixed(1)} seconds, because that's all the video or song you added. ` : ''}This takes roughly ${wait === 1 ? 'a minute' : `${wait} minutes`}, longer on a phone.`);
+}
+
+// Only the newest request matters: turning the dial asks for many.
+let wanted = null, drawing = false;
+async function showPreview() {
+  if (!state.videos.length) { $('previewWrap').hidden = true; return; }
+  const today = $('today').getAttribute('aria-pressed') === 'true', scene = state.scene;
+  wanted = { name: today ? 'today' : scene.look, year: today ? '' : $('year').value };
+  if (drawing) return;
+  drawing = true;
+  try {
+    while (wanted) {
+      const { name, year } = wanted;
+      wanted = null;
+      const got = await preview(name);
+      if (!got || !state.videos.length) break;
+      const old = $('preview').src;
+      Object.assign($('preview'), { src: got.url, width: got.size[0], height: got.size[1], alt: year ? `A moment from your video, filmed as in ${year}` : 'A moment from your video as it is today' });
+      if (old) URL.revokeObjectURL(old);
+      $('previewWrap').hidden = false;
+    }
+  } catch { $('previewWrap').hidden = true; } // only an extra: making the video still works
+  finally { drawing = false; }
 }
 
 function describe() {
@@ -56,6 +79,7 @@ function showDetails() {
   }));
   refresh();
   describe();
+  showPreview();
 }
 
 const latest = {};
@@ -81,7 +105,8 @@ async function take(kind, list) {
       done.push({ ...got, file });
     }
     const j = done[0];
-    if (kind === 'song') state.song = j; else state.videos = done;
+    if (kind === 'song') state.song = j;
+    else { state.videos = done; openPreview(j.file, j).then(showPreview).catch(() => {}); }
     drop.classList.add('ready');
     say(note, clock(done.reduce((t, d) => t + d.duration, 0)) + (kind === 'video' && list.length > files.length ? `, using the first ${files.length}` : ''));
     if (kind === 'song' && !$('title').value && j.tags.title) {
@@ -105,7 +130,7 @@ async function findSong() {
     $('place').value = s.place;
     $('titleKind').value = 'song';
     showScenes(scene.id);
-    say($('found'), `${s.title} by ${s.artist} ${s.unsure ? `is listed as ${s.year}, which may be a reissue date` : `came out in ${s.year}`}. ${scene.match ? "Move the dial if that's wrong." : `Its style has no scene of its own in that decade, so everyday clothes are picked. Choose another if it fits better.`}`);
+    say($('found'), `${s.title} by ${s.artist} ${s.unsure ? `is listed as ${s.year}, but it could be a reissue, so check it` : `came out in ${s.year}`}. ${scene.match ? "Move the dial if that's wrong." : `Its style has no scene of its own in that decade, so everyday clothes are picked. Choose another if it fits better.`}`);
   } catch (e) { if (run === lookupRun) say($('found'), `${e.message} You can set the year and scene yourself below.`, true); }
 }
 
@@ -178,6 +203,7 @@ $('lookup').onsubmit = (e) => { e.preventDefault(); findSong(); };
 $('make').onclick = make;
 $('stop').onclick = () => { stopped = true; cancel(); };
 $('tap').onclick = tapBeat;
+$('today').onclick = () => { const on = $('today').getAttribute('aria-pressed') !== 'true'; $('today').setAttribute('aria-pressed', on); $('today').textContent = on ? 'Show back then' : 'Show today'; showPreview(); };
 // Leaving mid-way would throw the work away.
 addEventListener('beforeunload', (e) => { if (state.busy) e.preventDefault(); });
 $('copy').onclick = async () => {

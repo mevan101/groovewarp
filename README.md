@@ -6,6 +6,7 @@ makes them look like they were filmed back then.
 
 - Free, with no account and no watermark
 - Runs inside your browser, so your videos never leave your device
+- Shows a moment of your own video in each period before you make anything
 - Starts as today, then goes back in time on the beat, with the year in lettering of the period
 - No song file? Tap the beat, save it silent, and add the song in TikTok or Instagram
 
@@ -52,7 +53,7 @@ makes real videos in Chromium and needs Playwright.
 ## Limits
 
 - The Colab notebook has not been run on real footage yet.
-- A video takes several times its own length to make, and longer on a phone. Keep the page open.
+- A video takes about twice its own length to make on a laptop with 4 cores, and longer on a phone. Keep the page open.
 - It was tested in Chromium only, not yet in Safari, Firefox or on a real phone.
 - Videos are 60 seconds and 720p at most, and the song should keep a steady tempo.
 - The song databases are sometimes busy, and some songs come back with a reissue date. The year can be set by hand.

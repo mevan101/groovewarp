@@ -1,9 +1,10 @@
-import { FPS, SHAPES, probeArgs, readProbe, pcmArgs, planShots, assembleArgs, joinArgs, pickReveal, finishArgs } from './render.js';
+import { FPS, SHAPES, probeArgs, readProbe, pcmArgs, planShots, fitSize, pickReveal, planPieces, pieceArgs, listOf, joinArgs } from './render.js';
 import { findBeats, loudestStart, RATE } from './beats.js';
 
 export const MAX_SECONDS = 60, MAX_CLIPS = 10;
 
-// `tools` runs ffmpeg: run(args, seconds, onProgress), probe(args), read(path), write(path, bytes).
+// `tools` runs ffmpeg: run(args), probe(args), read(path), write(path, bytes), and
+// runAll(jobs, onDone), which may make several pieces at once. A job is { args, uses, out }.
 export const inspect = async (tools, file) => readProbe(await tools.probe(probeArgs(file)));
 
 // Without a song file, `bpm` alone sets the beat and the video is silent.
@@ -39,27 +40,27 @@ export async function transform({ dir, videos, shape = 'original', song, bpm, si
 
   const shots = planShots(vs.map((v) => v.duration), duration, beats, beatsPerCut);
   const count = shots.flat().length;
-  const clip = `${dir}/clip.mp4`;
-  let size = SHAPES[shape];
-  const parts = videos.map((_, i) => (videos.length === 1 ? clip : `${dir}/part${i}.mp4`));
-  for (const [i, v] of videos.entries()) {
-    const frames = shots[i].reduce((n, c) => n + c.end - c.start, 0);
-    const step = (p) => onStatus('Cutting to the beat', 0.05 + (0.25 * (i + p)) / videos.length);
-    step(0);
-    await tools.run(assembleArgs(v, parts[i], shots[i], vs[i], size), frames / FPS, step);
-    // With no shape chosen, the other clips take the shape of the first one.
-    size ||= (await inspect(tools, parts[i])).size;
-  }
-  if (videos.length > 1) await tools.run(joinArgs(parts, clip));
-
-  onStatus('Going back in time', 0.35);
-  const revealAt = reveal ? pickReveal(duration, beats, beatsPerCut) : null;
+  const size = SHAPES[shape] || fitSize(vs[0].size);
+  const revealAt = reveal ? Math.round(pickReveal(duration, beats, beatsPerCut) * FPS) / FPS : null;
   let title = null;
   if (caption) await tools.write(title = `${dir}/title.png`, await caption(...size));
+
+  onStatus('Going back in time', 0.05);
+  const pieces = planPieces(shots, 45, revealAt);
+  const files = pieces.map((_, i) => `${dir}/piece${i}.mp4`);
+  const frames = pieces.reduce((n, p) => n + p.frames, 0);
+  let ready = 0;
+  await tools.runAll(pieces.map((piece, i) => ({
+    uses: title ? [title] : [], out: files[i],
+    args: pieceArgs({ src: videos[piece.clip], info: vs[piece.clip], piece, size, look, title, titleAt: (revealAt ?? 0) + 0.15, out: files[i] }),
+  })), (i) => onStatus('Going back in time', 0.05 + (0.9 * (ready += pieces[i].frames)) / frames));
+
+  onStatus('Putting it together', 0.96);
   const out = `${dir}/final.mp4`;
-  await tools.run(finishArgs({
-    video: clip, song: silent ? null : song, original: vs[0].hasAudio && count === 1 ? videos[0] : null,
-    caption: title, out, look, songStart: start, duration, originalVolume, reveal: revealAt,
-  }), duration, (p) => onStatus('Going back in time', 0.35 + 0.65 * p));
+  await tools.write(`${dir}/list.txt`, new TextEncoder().encode(listOf(files)));
+  await tools.run(joinArgs({
+    list: `${dir}/list.txt`, song: silent ? null : song, original: vs[0].hasAudio && count === 1 ? videos[0] : null,
+    out, songStart: start, duration, originalVolume,
+  }));
   return { out, bpm, cuts: count, duration, songStart: song ? start : null, reveal: revealAt, size };
 }
