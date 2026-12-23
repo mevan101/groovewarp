@@ -1,8 +1,8 @@
 // Runs ffmpeg inside the page, so videos never leave the visitor's device.
 import { FFmpeg } from './vendor/ffmpeg/index.js';
 import { transform, inspect } from './lib/pipeline.js';
-import { LOOKS } from './lib/looks.js';
-import { pieceArgs, fitSize } from './lib/render.js';
+import { SHAPES, pieceArgs, fitSize, smallArgs, smallSize, whereabouts, titleLow } from './lib/render.js';
+import { findPeople } from './people.js';
 
 const at = (f) => new URL(`./vendor/ffmpeg/${f}`, import.meta.url).href;
 // Several copies of ffmpeg share the work. Phones have less memory, so they get fewer.
@@ -53,14 +53,16 @@ async function attempt({ videos, song, ...opts }, onStatus, helpers) {
   };
   try {
     const lead = await join();
-    const tools = { ...lead, async runAll(jobs, onDone) {
+    const tools = { ...lead, findPeople, async runAll(jobs, onDone) {
       let next = 0;
       const work = async (t) => {
         const has = new Set();
         while (next < jobs.length) {
-          const i = next++, { args, uses, out } = jobs[i];
+          const i = next++, { before, after, args, uses, out } = jobs[i];
           if (t !== lead) for (const u of uses) if (!has.has(u)) { has.add(u); await t.write(u, await lead.read(u)); }
+          await before?.(t);
           await t.run(args);
+          await after?.(t);
           if (t !== lead) { await lead.write(out, await t.read(out)); await t.remove(out); }
           onDone(i);
         }
@@ -87,22 +89,37 @@ export async function render(opts, onStatus) {
 }
 export const cancel = () => running?.stop();
 
-// A still from the middle of a clip that can be shown in any look within a moment.
+// A moment from the middle of a clip that can be shown in any scene within a second.
 let still = null;
 export async function openPreview(file, info) {
   still?.then((s) => s.stop()).catch(() => {});
-  const mine = still = start([file]).then(async (ff) => {
-    const size = fitSize(info.size).map((n) => Math.max(2, Math.round(n * 0.3) * 2));
-    const piece = { from: Math.floor(info.duration * 15), frames: 1, at: 0, old: false };
-    const args = pieceArgs({ src: '/in/f0', info, piece, size, out: '/still.png' });
+  still = start([file]).then(async (ff) => {
+    const size = fitSize(info.size), from = Math.floor(info.duration * 15);
+    const args = pieceArgs({ src: '/in/f0', info, piece: { from, frames: 1, at: 0, old: false }, size, out: '' });
     await ff.run([...args.slice(0, args.indexOf('-c:v')), '/still.png']);
-    return { ...ff, size };
+    let people = null;
+    return { ...ff, info: { size }, people: () => (people ||= (async () => {
+      await ff.run(smallArgs({ src: '/still.png', info: { size }, from: 0, frames: 1, out: '/small' }));
+      const s = smallSize(size), mask = await findPeople(await ff.read('/small'), ...s);
+      const box = whereabouts(mask, s); // before writing, which hands the mask over for good
+      await ff.write('/mask', mask);
+      return box;
+    })().catch((e) => { people = null; throw e; })) };
   });
-  await mine;
+  await still;
 }
-export async function preview(name) {
+// The same picture the finished video would have, at half the size.
+export async function preview({ look, shape, caption, place }) {
   const s = await still;
   if (!s) return null;
-  await s.run(['-i', '/still.png', '-vf', `${(LOOKS[name] || ['null']).join(',')},format=rgb24`, '-frames:v', '1', '/look.png']);
-  return { size: s.size, url: URL.createObjectURL(new Blob([await s.read('/look.png')], { type: 'image/png' })) };
+  const size = (SHAPES[shape] || s.info.size).map((n) => Math.round(n / 4) * 2);
+  const box = place ? await s.people() : null;
+  if (box) for (const b of [0, 1]) await s.write(`/place${b}.png`, await place(...size, b));
+  if (caption) await s.write('/title.png', await caption(...size, titleLow(size, s.info, box)));
+  const args = pieceArgs({
+    src: '/still.png', info: s.info, piece: { from: 0, frames: 1, at: 30, old: !!look }, size, look, title: caption ? '/title.png' : null,
+    stand: box && { mask: '/mask', box, places: ['/place0.png', '/place1.png'], beats: [] }, out: '',
+  });
+  await s.run([...args.slice(0, args.indexOf('-c:v')), '/look.png']);
+  return { size, nobody: !!place && !box, url: URL.createObjectURL(new Blob([await s.read('/look.png')], { type: 'image/png' })) };
 }

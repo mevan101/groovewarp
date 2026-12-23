@@ -7,22 +7,45 @@
 <meta name="description" content="Pick a song and take your video back to its time. Free, no account, no watermark, and your video stays on your device.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://musicbrainz.org https://itunes.apple.com; img-src 'self' blob: data:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="theme-color" content="#17211f">
+<meta name="theme-color" content="#140920">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Groovewarp</h1>
-  <p>Take your video back to the time of a song.</p>
-  <p class="promise">Free, no watermark, and your videos stay on this device.</p>
+<header class="hero" id="hero">
+  <div class="art" aria-hidden="true"><canvas id="art0"></canvas><canvas id="art1"></canvas></div>
+  <div class="wrap">
+    <p class="brand">Groovewarp</p>
+    <h1>Step into the year of your song</h1>
+    <p class="promise">Free, no watermark, and your videos stay on this device.</p>
+    <form id="lookup" class="lookup">
+      <label>Song title<input id="title" autocomplete="off" required></label>
+      <label>Artist<input id="artist" autocomplete="off"></label>
+      <button class="quiet">Find its year</button>
+      <p id="found" role="status"></p>
+    </form>
+    <div class="dial">
+      <output id="yearOut" for="year"></output>
+      <input type="range" id="year" min="1920" max="2026" value="1977" aria-label="Year">
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+    </div>
+    <div id="scenes" class="scenes" role="radiogroup" aria-label="Scene"></div>
+  </div>
 </header>
 
-<main>
-  <section class="files" aria-label="Your files">
-    <label class="drop" id="videoDrop"><input type="file" id="video" accept="video/*" multiple><b>Add your videos</b><span>One or several, from 2 seconds long</span></label>
+<main class="wrap">
+  <div class="monitor">
+    <figure id="previewWrap" hidden>
+      <img id="preview" alt="">
+      <figcaption><button type="button" class="quiet" id="today" aria-pressed="false">Show today</button><span id="previewNote" role="status"></span></figcaption>
+    </figure>
+    <label class="drop big" id="videoDrop"><input type="file" id="video" accept="video/*" multiple><b>Add your videos</b><span>One or several, from 2 seconds long. Clips of people work best, with the whole head in the picture.</span></label>
+  </div>
+
+  <div class="controls">
+  <section class="files" aria-label="The song">
     <label class="drop" id="songDrop"><input type="file" id="song" accept="audio/*,video/*"><b>Add the song</b><span>An audio file you may use</span></label>
     <div class="nosong" id="noSong">
       <p>No song file? Play the song somewhere and tap along. You can add it later in TikTok or Instagram.</p>
@@ -31,33 +54,37 @@
     </div>
   </section>
 
-  <form id="lookup" class="lookup">
-    <label>Song title<input id="title" autocomplete="off" required></label>
-    <label>Artist<input id="artist" autocomplete="off"></label>
-    <button class="quiet">Find its year</button>
-    <p id="found" role="status"></p>
-  </form>
-
-  <section aria-labelledby="dialH">
-    <h2 id="dialH">Tune the year</h2>
-    <div class="dial">
-      <output id="yearOut" for="year"></output>
-      <input type="range" id="year" min="1920" max="2026" value="1977" aria-label="Year">
-      <div class="ticks" id="ticks" aria-hidden="true"></div>
-    </div>
-    <div id="scenes" class="scenes" role="radiogroup" aria-label="Scene"></div>
-    <figure id="previewWrap" hidden>
-      <img id="preview" alt="A moment from your video in this scene's film look">
-      <figcaption>A moment from your video. <button type="button" class="quiet" id="today" aria-pressed="false">Show today</button></figcaption>
-    </figure>
-    <dl id="details"></dl>
+  <section>
+    <label>Where the people are<select id="where"></select></label>
   </section>
 
-  <section aria-labelledby="clothesH">
-    <h2 id="clothesH">Change the clothes too</h2>
-    <p class="note">Your video always gets the film look of its year. To change clothes, hair and the place as well, run your clip through our free Google Colab notebook first.</p>
-    <details>
-      <summary>Show me how</summary>
+  <section class="go">
+    <button id="make" disabled>Make the video</button>
+    <button type="button" class="quiet" id="stop" hidden>Stop</button>
+    <p id="status" role="status">Add a video and a song to start.</p>
+    <progress id="bar" max="1" value="0" hidden aria-label="Progress"></progress>
+  </section>
+
+  <details class="more">
+    <summary>Timing, shape and title</summary>
+    <div class="timing">
+      <label>Length <output id="secOut"></output><input type="range" id="seconds" min="2" max="60" value="10"></label>
+      <label>Cut the video<select id="cut"><option value="4">Every 4 beats</option><option value="2">Every 2 beats</option><option value="8">Every 8 beats</option><option value="0">Don't cut it</option></select></label>
+      <label>Shape<select id="shape"><option value="original">Same as my video</option><option value="tall">Tall (TikTok, Reels, Shorts)</option><option value="square">Square</option><option value="wide">Wide (YouTube)</option></select></label>
+      <label id="soundWrap">Sound<select id="sound"><option value="song">Put the song in the video</option><option value="later">Silent, I'll add the song in another app</option></select></label>
+      <label id="startWrap">Song starts at (seconds)<input id="songStart" type="number" min="0" step="0.1" placeholder="Loudest part"></label>
+      <label id="origWrap" hidden>Keep original sound <output id="origOut">0%</output><input type="range" id="orig" min="0" max="100" value="0"></label>
+      <label>Title on the video<select id="titleKind"><option value="year">The year</option><option value="song">The year and the song</option><option value="none">No title</option></select></label>
+      <label class="tick"><input type="checkbox" id="reveal" checked>Start as it looks today, then go back in time on the beat</label>
+    </div>
+  </details>
+  <details class="more">
+    <summary>What this scene wore</summary>
+    <dl id="details"></dl>
+  </details>
+  <details class="more">
+    <summary>Change the clothes too</summary>
+    <p class="note">This page changes the place and the film look. To change clothes and hair as well, run your clip through our free Google Colab notebook first.</p>
       <ol>
         <li><a href="https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb" target="_blank" rel="noopener">Open the notebook in Google Colab</a> and pick the free T4 GPU.</li>
         <li>Paste in the description below and run it on a clip of adults who agreed.</li>
@@ -72,29 +99,8 @@
         <label>Description for this scene<textarea id="describe" rows="5" readonly></textarea></label>
       </div>
       <button type="button" class="quiet" id="copy">Copy description</button>
-    </details>
-  </section>
-
-  <section aria-labelledby="cutH">
-    <h2 id="cutH">Timing and extras</h2>
-    <div class="timing">
-      <label>Length <output id="secOut"></output><input type="range" id="seconds" min="2" max="60" value="10"></label>
-      <label>Cut the video<select id="cut"><option value="4">Every 4 beats</option><option value="2">Every 2 beats</option><option value="8">Every 8 beats</option><option value="0">Don't cut it</option></select></label>
-      <label>Shape<select id="shape"><option value="original">Same as my video</option><option value="tall">Tall (TikTok, Reels, Shorts)</option><option value="square">Square</option><option value="wide">Wide (YouTube)</option></select></label>
-      <label id="soundWrap">Sound<select id="sound"><option value="song">Put the song in the video</option><option value="later">Silent, I'll add the song in another app</option></select></label>
-      <label id="startWrap">Song starts at (seconds)<input id="songStart" type="number" min="0" step="0.1" placeholder="Loudest part"></label>
-      <label id="origWrap" hidden>Keep original sound <output id="origOut">0%</output><input type="range" id="orig" min="0" max="100" value="0"></label>
-      <label>Title on the video<select id="titleKind"><option value="year">The year</option><option value="song">The year and the song</option><option value="none">No title</option></select></label>
-      <label class="tick"><input type="checkbox" id="reveal" checked>Start as it looks today, then go back in time on the beat</label>
-    </div>
-  </section>
-
-  <section class="go">
-    <button id="make" disabled>Make the video</button>
-    <button type="button" class="quiet" id="stop" hidden>Stop</button>
-    <p id="status" role="status">Add a video and a song to start.</p>
-    <progress id="bar" max="1" value="0" hidden aria-label="Progress"></progress>
-  </section>
+  </details>
+  </div>
 
   <section id="result" hidden>
     <video id="player" controls playsinline></video>

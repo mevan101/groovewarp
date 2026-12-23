@@ -4,6 +4,9 @@ ffmpeg for browsers (@ffmpeg/core 0.13.0), GPL-2.0-or-later. It is unmodified. S
 https://github.com/ffmpegwasm/ffmpeg.wasm and https://ffmpeg.org
 License: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
+MediaPipe Selfie Segmentation 0.1.1675465747 by Google, Apache-2.0. It is unmodified:
+https://www.apache.org/licenses/LICENSE-2.0
+
 @ffmpeg/ffmpeg 0.13.0, MIT:
 MIT License
 

@@ -3,9 +3,9 @@
 **[Open Groovewarp](https://mevan101.github.io/groovewarp/)**
 
 Take your video back to the time of a song. Pick a song, and Groovewarp finds the year it came out and
-the scene it belonged to (disco, punk, golden-age hip-hop and so on), cuts your videos on the beat and
-makes them look like they were filmed back then.
+the scene it belonged to (disco, punk, golden-age hip-hop and so on), puts the people in your videos in a place from that time, cuts on the beat and makes it look like it was filmed back then.
 
+- Moves people to a disco, a diner, a ballroom or one of nine more places, with lights that change on the beat
 - Free, with no account and no watermark
 - Runs inside your browser, so your videos never leave your device
 - Shows a moment of your own video in each period before you make anything
@@ -33,7 +33,7 @@ GitHub Pages is free but isn't allowed for commercial software, so move the site
 
 ## Change the clothes too
 
-The app changes how the picture looks, not what people wear.
+The app changes the place and how the picture looks, not what people wear.
 [The Colab notebook](https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb)
 changes clothes, hair and background on a free Google GPU, at up to 480p. Add its result to the app
 afterwards. Use it only on videos of adults who agreed.
@@ -46,6 +46,8 @@ afterwards. Use it only on videos of adults who agreed.
   - `lib/beats.js`: tempo and beat finding
   - `lib/song.js`: release year and genre from MusicBrainz and iTunes
   - `lib/render.js`, `lib/pipeline.js`: cutting, titles and the final video
+  - `backdrops.js`: the twelve places, drawn in code
+  - `people.js`: finds people with Google's MediaPipe
   - `browser.js`: runs ffmpeg in the page
 - `colab/groovewarp.ipynb`: the clothing change
 - `docs/research.md`: market, hosting, models, licenses and what to do next
@@ -55,8 +57,9 @@ makes real videos in Chromium and needs Playwright.
 
 ## Limits
 
+- Finding people works best with one to a few people fairly close to the camera. Things they hold can disappear, and edges can be rough around hair and fast moves.
 - The Colab notebook has not been run on real footage yet.
-- A video takes about twice its own length to make on a laptop with 4 cores, and longer on a phone. Keep the page open.
+- A video takes about two to four times its own length to make on a laptop with 4 cores, and longer on a phone. Keep the page open.
 - It was tested in Chromium only, not yet in Safari, Firefox or on a real phone.
 - Videos are 60 seconds and 720p at most, and the song should keep a steady tempo.
 - The song databases are sometimes busy, and some songs come back with a reissue date. The year can be set by hand.

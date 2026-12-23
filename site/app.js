@@ -2,7 +2,8 @@ import { SCENES, pickScene, describeScene } from './lib/eras.js';
 import { lookupSong } from './lib/song.js';
 import { MAX_CLIPS } from './lib/pipeline.js';
 import { look, render, cancel, openPreview, preview } from './browser.js';
-import { drawTitle } from './title.js';
+import { drawTitle, FONT } from './title.js';
+import { drawPlace, placeFor, placePicture, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { videos: [], song: null, scene: null, busy: false, uploads: 0 };
@@ -34,22 +35,48 @@ let wanted = null, drawing = false;
 async function showPreview() {
   if (!state.videos.length) { $('previewWrap').hidden = true; return; }
   const today = $('today').getAttribute('aria-pressed') === 'true', scene = state.scene;
-  wanted = { name: today ? 'today' : scene.look, year: today ? '' : $('year').value };
+  const place = placeName(), year = $('year').value;
+  wanted = today ? { shape: $('shape').value } : { look: scene.look, year, shape: $('shape').value, caption: titleMaker(), place: place && ((w, h, beat) => placePicture(w, h, place, beat)) };
   if (drawing) return;
   drawing = true;
   try {
     while (wanted) {
-      const { name, year } = wanted;
+      const { year, ...ask } = wanted;
+      if (ask.place) say($('previewNote'), 'Finding the people');
       wanted = null;
-      const got = await preview(name);
+      const got = await preview(ask).catch((e) => { if (!ask.place) throw e; say($('previewNote'), e.message, true); return preview({ ...ask, place: null }).then((g) => ({ ...g, told: true })); });
       if (!got || !state.videos.length) break;
       const old = $('preview').src;
-      Object.assign($('preview'), { src: got.url, width: got.size[0], height: got.size[1], alt: year ? `A moment from your video, filmed as in ${year}` : 'A moment from your video as it is today' });
+      Object.assign($('preview'), { src: got.url, width: got.size[0], height: got.size[1], alt: year ? `A moment from your video as it would look in ${year}` : 'A moment from your video as it is today' });
       if (old) URL.revokeObjectURL(old);
+      if (!got.told) say($('previewNote'), got.nobody ? "Couldn't find anyone in this moment, so it keeps its own background." : '');
       $('previewWrap').hidden = false;
     }
   } catch { $('previewWrap').hidden = true; } // only an extra: making the video still works
   finally { drawing = false; }
+}
+
+// The place to put people in, or null to leave them where they were filmed.
+const placeName = () => ({ scene: placeFor(state.scene), own: null })[$('where').value] ?? (PLACE_LABELS[$('where').value] ? $('where').value : null);
+function titleMaker() {
+  const kind = $('titleKind').value, look = state.scene.look, year = $('year').value;
+  const songName = [$('title').value.trim(), $('artist').value.trim()].filter(Boolean).join(' by ');
+  return kind === 'none' ? null : (w, h, low) => drawTitle(w, h, look, year, kind === 'song' ? songName : '', low);
+}
+
+// The whole page moves to the place and time on the dial.
+let shown = '';
+function dress() {
+  const place = placeFor(state.scene), root = document.documentElement.style;
+  root.setProperty('--year', `"${FONT[state.scene.look]}"`);
+  const own = $('where').options[0];
+  own.textContent = `In this scene: ${PLACE_LABELS[place]}`;
+  const box = $('hero').getBoundingClientRect(), k = Math.min(1, 1100 / box.width), size = [Math.round(box.width * k), Math.round(box.height * k)];
+  if (shown === `${place}${size}`) return;
+  shown = `${place}${size}`;
+  ['--bg', '--panel', '--lamp'].forEach((n, i) => root.setProperty(n, PLACE_COLOURS[place][i]));
+  document.querySelector('meta[name=theme-color]').content = PLACE_COLOURS[place][0];
+  for (const beat of [0, 1]) { const c = $(`art${beat}`); [c.width, c.height] = size; drawPlace(c, place, beat); }
 }
 
 function describe() {
@@ -68,6 +95,8 @@ function showScenes(preferred) {
     l.append(i, s.label);
     return l;
   }));
+  const on = $('scenes').querySelector(':checked')?.parentElement;
+  if (on) $('scenes').scrollLeft = on.offsetLeft - ($('scenes').clientWidth - on.offsetWidth) / 2;
   showDetails();
 }
 function showDetails() {
@@ -78,6 +107,7 @@ function showDetails() {
     return [t, d];
   }));
   refresh();
+  dress();
   describe();
   showPreview();
 }
@@ -155,13 +185,12 @@ async function make() {
   const lock = await navigator.wakeLock?.request('screen').catch(() => null);
   const began = performance.now();
   try {
-    const start = $('songStart').value, scene = state.scene, year = $('year').value, kind = $('titleKind').value;
-    const songName = [$('title').value.trim(), $('artist').value.trim()].filter(Boolean).join(' by ');
+    const start = $('songStart').value, scene = state.scene, place = placeName();
     const r = await render({
       videos: state.videos.map((v) => v.file), song: state.song?.file, bpm: Number($('bpm').value), silent: $('sound').value === 'later',
       shape: $('shape').value, look: scene.look, seconds: Number($('seconds').value), beatsPerCut: Number($('cut').value),
       songStart: start === '' ? null : Number(start), originalVolume: Number($('orig').value) / 100, reveal: $('reveal').checked,
-      caption: kind === 'none' ? null : (w, h) => drawTitle(w, h, scene.look, year, kind === 'song' ? songName : ''),
+      caption: titleMaker(), place: place && ((w, h, beat) => placePicture(w, h, place, beat)),
     }, (text, part) => { if (!stopped) { say($('status'), text); $('bar').value = part; } });
     pace = (performance.now() - began) / 1000 / r.duration;
     localStorage.setItem('pace', pace.toFixed(2));
@@ -169,7 +198,8 @@ async function make() {
     $('player').src = $('save').href = URL.createObjectURL(r.file);
     const silent = !state.song || $('sound').value === 'later';
     say($('facts'), [r.bpm && `${Math.round(r.bpm)} beats per minute`, r.cuts > 1 && `${r.cuts} shots`, !silent && `song from ${clock(r.songStart)}`].filter(Boolean).join(', ')
-      + (silent ? `. The video starts on a beat, so start the song ${r.songStart == null ? 'on a strong beat' : `at ${clock(r.songStart)}.${Math.floor((r.songStart % 1) * 10)}`} in the other app.` : '.'));
+      + (silent ? `. The video starts on a beat, so start the song ${r.songStart == null ? 'on a strong beat' : `at ${clock(r.songStart)}.${Math.floor((r.songStart % 1) * 10)}`} in the other app.` : '.')
+      + (place && !r.placed ? " Couldn't find anyone in your video, so it keeps its own background." : ''));
     $('share').hidden = !navigator.canShare?.({ files: [r.file] });
     $('share').onclick = () => navigator.share({ files: [r.file] }).catch(() => {});
     $('result').hidden = false;
@@ -190,7 +220,11 @@ $('ticks').replaceChildren(...[1920, 1940, 1960, 1980, 2000, 2020].map((y) => {
   t.style.setProperty('--at', (y - 1920) / (2026 - 1920));
   return t;
 }));
+$('where').append(new Option('', 'scene'), new Option('Where I filmed them', 'own'), ...PLACE_NAMES.map((n) => new Option(PLACE_LABELS[n][0].toUpperCase() + PLACE_LABELS[n].slice(1), n)));
 showScenes('disco-70s');
+new ResizeObserver(dress).observe($('hero'));
+// The lights change on the beat, unless the visitor asked for less movement.
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (!document.hidden && !state.busy) document.querySelector('.art').classList.toggle('off'); }, 900);
 for (const k of ['video', 'song']) {
   $(k).onchange = (e) => take(k, e.target.files);
   if ($(k).files.length) take(k, $(k).files); // chosen before the page had finished loading
@@ -213,5 +247,6 @@ $('copy').onclick = async () => {
   $('copy').textContent = 'Copied';
   setTimeout(() => { $('copy').textContent = 'Copy description'; }, 2000);
 };
+for (const id of ['where', 'shape', 'titleKind']) $(id).onchange = showPreview;
 for (const id of ['place', 'changeHair', 'changeSetting']) $(id).oninput = describe;
 for (const id of ['seconds', 'cut', 'orig', 'bpm', 'sound']) $(id).oninput = refresh;

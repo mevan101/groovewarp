@@ -13,6 +13,8 @@ ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=6', '-f', 'lavfi', '-i', 'sin
 ff('-f', 'lavfi', '-i', 'mandelbrot=s=360x640:r=30', '-t', '4', '-pix_fmt', 'yuv420p', at('b.mp4'));
 ff('-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=30:d=3', '-c:v', 'libx265', '-x265-params', 'log-level=error', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-colorspace', 'bt2020nc', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-tag:v', 'hvc1', at('hdr.mov'));
 ff('-f', 'lavfi', '-i', "aevalsrc='0.8*exp(-40*mod(t,0.5))*sin(2*PI*90*t)':s=44100:d=12", '-b:a', '128k', at('song.mp3'));
+// An official NASA portrait (public domain), moved around to stand in for a dancing person.
+ff('-loop', '1', '-i', join(__dirname, 'person.jpg'), '-t', '4', '-vf', "scale=720:720,pad=1480:720:380:0:0x9a9a92,crop=1280:720:100+90*sin(t*3):0", '-r', '30', '-pix_fmt', 'yuv420p', at('person.mp4'));
 writeFileSync(at('bad.mp4'), 'not a video');
 
 (async () => {
@@ -28,7 +30,8 @@ writeFileSync(at('bad.mp4'), 'not a video');
     await page.route(/musicbrainz\.org|itunes\.apple\.com/, (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: r.request().url().includes('/artist?') ? { artists: [{ id: 'x', score: 100, name: 'Chic', country: 'US', tags: [{ name: 'disco', count: 5 }] }] }
       : r.request().url().includes('/recording?') ? { recordings: [{ title: 'Le Freak', 'first-release-date': '1978-07-01', tags: [{ name: 'disco', count: 3 }] }] } : { results: [] } }));
     await page.goto(URL_);
-    await page.waitForSelector('#details dd');
+    await page.waitForSelector('#details dd', { state: 'attached' });
+    await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
     return [page, seen];
   };
   const done = async (page, name) => {
@@ -80,6 +83,27 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.match(await page.textContent('#facts'), /strong beat/);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
       await page.screenshot({ path: at('phone.png'), fullPage: true });
+      assert.deepEqual(seen.errors, []);
+    },
+    async 'a person is put in the scene'() {
+      const [page, seen] = await open();
+      await page.setInputFiles('#video', at('person.mp4'));
+      await page.waitForSelector('#previewWrap:not([hidden])', { timeout: 60_000 });
+      assert.equal(await page.textContent('#previewNote'), '');
+      // In a tall picture the person is big: the orange shoulders are above the lower third.
+      const before = await page.getAttribute('#preview', 'src');
+      await page.selectOption('#shape', 'tall');
+      await page.waitForFunction((w) => { const i = document.querySelector('#preview'); return i.src !== w && i.complete && i.naturalHeight > i.naturalWidth; }, before);
+      const [r, , b] = await page.evaluate(() => { const i = document.querySelector('#preview'), c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); c.drawImage(i, i.naturalWidth * 0.15, i.naturalHeight * 0.53, i.naturalWidth * 0.15, i.naturalHeight * 0.06, 0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; });
+      assert.ok(r > b + 60, `suit colour ${r} ${b}`);
+      await page.locator('#preview').screenshot({ path: at('placed.png') });
+      await page.selectOption('#shape', 'original');
+      await page.fill('#bpm', '120'); await page.fill('#seconds', '3'); await page.uncheck('#reveal');
+      await done(page, 'placed.mp4');
+      assert.doesNotMatch(await page.textContent('#facts'), /find anyone/);
+      // The grey studio wall is gone from the top corner; the disco is dark there.
+      const [red] = execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', '1.5', '-i', at('placed.mp4'), '-frames:v', '1', '-vf', 'crop=60:60:0:200,scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      assert.ok(red < 110, String(red));
       assert.deepEqual(seen.errors, []);
     },
     async 'bad file is explained, and Stop works'() {

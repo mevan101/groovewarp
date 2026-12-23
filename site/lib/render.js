@@ -114,21 +114,70 @@ function fill([w, h], [iw, ih]) {
     + `[b]scale=${w}:${h}:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`;
 }
 
-export function pieceArgs({ src, info, piece, size, look, title, titleAt = 0, out }) {
+// Small copies of the pictures, big enough to find people in.
+export const smallSize = (size) => { const k = 256 / Math.max(...size); return size.map((n) => Math.max(2, Math.round((n * k) / 2) * 2)); };
+export function smallArgs({ src, info, from, frames, out }) {
+  return [...SAFE_IN, '-ss', (from / FPS).toFixed(4), '-i', src, '-an', '-vf', `fps=${FPS}:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end_frame=${frames},scale=${smallSize(info.size).join(':')},format=rgba`,
+    '-frames:v', String(frames), '-f', 'rawvideo', out];
+}
+
+// Where the people are in a set of masks, as parts of the picture, or null if there is nobody.
+export function whereabouts(mask, [w, h]) {
+  let x0 = w, x1 = -1, y0 = h, y1 = -1, count = 0;
+  const cols = new Uint32Array(w), rows = new Uint32Array(h), n = mask.length / (w * h);
+  for (let i = 0; i < mask.length; i++) if (mask[i] > 127) { cols[i % w]++; rows[Math.floor(i / w) % h]++; count++; }
+  if (!count || count < 0.012 * mask.length) return null;
+  cols.forEach((c, x) => { if (c > 0.01 * h * n) { x0 = Math.min(x0, x); x1 = x; } });
+  rows.forEach((c, y) => { if (c > 0.01 * w * n) { y0 = Math.min(y0, y); y1 = y; } });
+  return { x0: x0 / w, x1: (x1 + 1) / w, y0: y0 / h, y1: (y1 + 1) / h };
+}
+
+// Stands the people on the floor of the new place, as big as fits without cutting anyone off.
+export function standIn([W, H], [w, h], box) {
+  const fit = Math.min(W / w, H / h), cover = Math.max(W / w, H / h);
+  // In a close-up the head touches the top of the clip, so the clip has to fill the frame.
+  const k = box.y0 < 0.02 ? cover : Math.max(fit, Math.min(cover, (1.1 * W) / ((box.x1 - box.x0) * w), (0.9 * H) / ((box.y1 - box.y0) * h)));
+  const sw = Math.round((w * k) / 2) * 2, sh = Math.round((h * k) / 2) * 2;
+  let x = W / 2 - ((box.x0 + box.x1) / 2) * sw;
+  // Someone cut off by the edge of the clip has to stay at the edge.
+  if (sw >= W) x = Math.min(0, Math.max(W - sw, x));
+  else if (box.x0 < 0.02 && box.x1 < 0.98) x = 0;
+  else if (box.x1 > 0.98 && box.x0 > 0.02) x = W - sw;
+  else x = Math.min(W - sw, Math.max(0, x));
+  return { w: sw, h: sh, x: Math.round(x), y: sh > H ? Math.round(Math.min(0, Math.max(H - sh, 0.07 * H - box.y0 * sh))) : H - sh };
+}
+
+// The title goes near the top, or lower down when that is where the faces are.
+export const titleLow = (size, info, box) => { if (!box) return false; const p = standIn(size, fitSize(info.size), box); return p.y + box.y0 * p.h < 0.34 * size[1]; };
+
+// `stand` puts the people somewhere else: { mask, box, places: [picture, picture], beats }.
+// The two pictures of the place have different lights on and swap on every beat.
+export function pieceArgs({ src, info, piece, size, look, title, titleAt = 0, stand = null, out }) {
   const { from, frames, at, old, flash } = piece;
   // Shrink first: everything after this is much quicker on a smaller picture.
   const [w, h] = fitSize(info.size);
   const hdr = HDR.includes(info.transfer) ? ['zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv'] : [];
   // A clip can end a frame early, so its last frame is held if needed.
-  const base = [`fps=${FPS}:start_time=0`, `tpad=stop=-1:stop_mode=clone`, `trim=end_frame=${frames}`, `scale=${w}:${h}`, ...hdr, 'format=yuv420p', 'setsar=1', fill(size, [w, h]), 'format=yuv420p'];
-  if (old) base.push(...LOOKS[look], 'format=yuv420p');
+  const base = [`fps=${FPS}:start_time=0`, `tpad=stop=-1:stop_mode=clone`, `trim=end_frame=${frames}`, `scale=${w}:${h}`, ...hdr, 'format=yuv420p', 'setsar=1'];
+  const film = old ? [...LOOKS[look], 'format=yuv420p'] : [];
   const inputs = [...SAFE_IN, '-ss', (from / FPS).toFixed(4), '-i', src];
-  let graph = `[0:v:0]${base.join(',')}`;
+  let graph, next = 1;
+  if (stand && old) {
+    const p = standIn(size, [w, h], stand.box), [W, H] = size;
+    inputs.push('-f', 'rawvideo', '-pix_fmt', 'gray', '-s', smallSize(info.size).join('x'), '-r', String(FPS), '-i', stand.mask);
+    for (const f of stand.places) inputs.push('-loop', '1', '-framerate', String(FPS), '-i', f);
+    next = 4;
+    const t0 = at / FPS, t1 = t0 + frames / FPS, on = [];
+    stand.beats.forEach((b, i) => { const end = stand.beats[i + 1] ?? Infinity; if (i % 2 && b < t1 && end > t0) on.push(`between(t,${(b - t0 - 0.001).toFixed(3)},${(Math.min(end, t1 + 1) - t0 - 0.002).toFixed(3)})`); });
+    graph = `[0:v:0]${base.join(',')},scale=${p.w}:${p.h}[who];[1:v]scale=${p.w}:${p.h}:flags=bicubic,format=gray,setpts=PTS-STARTPTS[mask];[who][mask]alphamerge[cut];`
+      + `[2:v]scale=${W}:${H},format=yuv420p,setsar=1[one];[3:v]scale=${W}:${H},format=yuv420p[two];[one][two]overlay=enable='${on.join('+') || 0}'[place];`
+      + `[place][cut]overlay=${p.x}:${p.y}:shortest=1,${['format=yuv420p', ...film].join(',')}`;
+  } else graph = `[0:v:0]${[...base, fill(size, [w, h]), 'format=yuv420p', ...film].join(',')}`;
   const start = at / FPS - titleAt, end = start + frames / FPS;
   if (title && old && end > 0 && start < TITLE_SECONDS) {
     inputs.push('-loop', '1', '-framerate', String(FPS), '-t', String(TITLE_SECONDS), '-i', title);
     // The title runs on its own clock, so it looks the same however the video was split.
-    graph += `[pic];[1:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st=${TITLE_SECONDS - 0.4}:d=0.4:alpha=1,trim=start=${Math.max(0, start).toFixed(4)},setpts=PTS-STARTPTS+${Math.max(0, -start).toFixed(4)}/TB[title];[pic][title]overlay=0:0:eof_action=pass,format=yuv420p`;
+    graph += `[pic];[${next}:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st=${TITLE_SECONDS - 0.4}:d=0.4:alpha=1,trim=start=${Math.max(0, start).toFixed(4)},setpts=PTS-STARTPTS+${Math.max(0, -start).toFixed(4)}/TB[title];[pic][title]overlay=0:0:eof_action=pass,format=yuv420p`;
   }
   if (flash) graph += ',fade=t=in:st=0:d=0.3:c=white';
   return [...inputs, '-filter_complex', `${graph},setsar=1[v]`, '-map', '[v]', '-an', '-frames:v', String(frames), '-r', String(FPS), ...FINAL, out];

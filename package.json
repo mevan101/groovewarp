@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Send a video back to the era and scene of a song, inside your browser.",
-  "engines": { "node": ">=22.9" },
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "build": "node scripts/build.js",
     "start": "node scripts/build.js && node scripts/serve.js",
@@ -18,5 +20,8 @@
     "@fontsource/limelight": "^5.0.0",
     "@fontsource/shrikhand": "^5.0.0",
     "@fontsource/vt323": "^5.0.0"
+  },
+  "devDependencies": {
+    "@mediapipe/selfie_segmentation": "0.1.1675465747"
   }
 }

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { inspect } from '../site/lib/pipeline.js';
 import { RATE } from '../site/lib/beats.js';
 
@@ -17,7 +17,10 @@ export const pcm = (f) => { const b = execFileSync('ffmpeg', ['-loglevel', 'erro
 // The same render code as the page, run by this computer's ffmpeg.
 export const tools = {
   run: async (args) => { ff('-nostdin', ...args); },
-  runAll: async (jobs, onDone) => { for (const [i, j] of jobs.entries()) { ff('-nostdin', ...j.args); onDone(i); } },
+  runAll: async (jobs, onDone) => { for (const [i, j] of jobs.entries()) { await j.before?.(tools); ff('-nostdin', ...j.args); await j.after?.(tools); onDone(i); } },
+  remove: (p) => rm(p),
+  // Stands in for the real one: a "person" in the middle third, reaching the floor.
+  findPeople: async (rgba, w, h) => Uint8Array.from({ length: rgba.length / 4 }, (_, i) => { const x = i % w, y = Math.floor(i / w) % h; return x > w / 3 && x < (2 * w) / 3 && y > h / 4 ? 255 : 0; }),
   probe: async (args) => execFileSync('ffprobe', args, { encoding: 'utf8' }),
   read: (p) => readFile(p),
   write: (p, b) => writeFile(p, b),

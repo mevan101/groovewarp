@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { pickReveal, planPieces } from '../site/lib/render.js';
+import { pickReveal, planPieces, standIn, whereabouts } from '../site/lib/render.js';
 import { transform } from '../site/lib/pipeline.js';
 import { dir, ff, video, song, tools, info, colour } from './helpers.js';
 
@@ -37,7 +37,7 @@ test('starts as today, then goes back on a beat with the title', async () => {
   ff('-f', 'lavfi', '-i', 'color=0x808080:s=320x240:r=30:d=8', '-pix_fmt', 'yuv420p', grey);
   ff('-f', 'lavfi', '-i', 'color=red:s=320x240:d=1', '-frames:v', '1', title);
   let asked;
-  const r = await make({ videos: [grey], song: null, bpm: 120, reveal: true, look: 'clean', caption: (...s) => { asked = s; return readFile(title); } });
+  const r = await make({ videos: [grey], song: null, bpm: 120, reveal: true, look: 'clean', caption: (w, h) => { asked = [w, h]; return readFile(title); } });
   assert.deepEqual(asked, [320, 240]);
   assert.ok(r.reveal === 2 || r.reveal === 4, String(r.reveal));
   const [before, during, later] = [r.reveal - 0.5, r.reveal + 1.5, 7.5].map((t) => colour(r.out, t));
@@ -71,4 +71,26 @@ test('upright phone video stored sideways stays upright', async () => {
   ff('-display_rotation', '90', '-i', video, '-c', 'copy', side);
   assert.deepEqual((await info(side)).size, [360, 640]);
   assert.deepEqual((await info((await make({ videos: [side], seconds: 2 })).out)).size, [360, 640]);
+});
+
+test('people move to a new place whose lights change on the beat', async () => {
+  const flat = (c) => async (w, h) => { const f = join(dir, `${c}.png`); ff('-f', 'lavfi', '-i', `color=${c}:s=${w}x${h}`, '-frames:v', '1', f); return tools.read(f); };
+  const [red, blue] = [flat('red'), flat('blue')];
+  const r = await make({ videos: [video], song: null, bpm: 60, seconds: 4, shape: 'tall', look: 'clean', place: (w, h, beat) => (beat ? blue : red)(w, h) });
+  assert.equal(r.placed, 1);
+  assert.deepEqual((await info(r.out)).size, [720, 1280]);
+  const corner = (t) => { const f = join(dir, 'corner.mp4'); ff('-i', r.out, '-vf', 'crop=80:80:0:0', f); return colour(f, t); };
+  const [a, b] = [corner(0.5), corner(1.5)];
+  assert.ok(a[0] > a[2] + 60 && b[2] > b[0] + 60, `${a} ${b}`);
+});
+
+test('people keep their size in the same shape and fill a new one', () => {
+  const box = { x0: 0.4, x1: 0.6, y0: 0.2, y1: 1 };
+  assert.deepEqual(standIn([1280, 720], [1280, 720], box), { w: 1280, h: 720, x: 0, y: 0 });
+  const p = standIn([720, 1280], [1280, 720], box);
+  assert.equal(p.y + p.h, 1280);
+  assert.ok(p.x + box.x0 * p.w >= 0 && p.x + box.x1 * p.w <= 720, 'nobody is cut off');
+  assert.ok(p.h > 720);
+  assert.equal(standIn([720, 1280], [1280, 720], { ...box, y0: 0 }).h, 1280, 'a close-up fills the height');
+  assert.equal(whereabouts(new Uint8Array(100), [10, 10]), null);
 });
