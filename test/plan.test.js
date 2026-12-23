@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, tallness, titleLow, towardsPeople, whereabouts } from '../site/lib/plan.js';
+import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, tallness, titleSpot, dropSpecks, towardsPeople, whereabouts } from '../site/lib/plan.js';
 import { click, dir, ff, pcm } from './helpers.js';
 
 const base = { durations: [14], seconds: 8, beatsPerCut: 4, reveal: false };
@@ -50,8 +50,11 @@ test('people keep their size in the same shape and fill a new one', () => {
   assert.equal(whereabouts(new Uint8Array(100), [10, 10]), null);
   const m = new Uint8Array(100); for (const i of [44, 45, 54, 55]) m[i] = 255;
   assert.deepEqual(whereabouts(m, [10, 10]), { x0: 0.4, x1: 0.6, y0: 0.4, y1: 0.6 });
-  assert.equal(titleLow([1280, 720], [1280, 720], { ...box, y0: 0.05 }), true);
-  assert.equal(titleLow([1280, 720], [1280, 720], null), false);
+  const auto = { titleAt: 'auto', size: 100, y: 0 };
+  assert.equal(titleSpot([1280, 720], [1280, 720], { ...box, y0: 0.05 }, auto), 'low');
+  assert.equal(titleSpot([1280, 720], [1280, 720], { ...box, y0: 0.4 }, auto), 'behind');
+  assert.equal(titleSpot([1280, 720], [1280, 720], null, { ...auto, titleAt: 'behind' }), 'top');
+  assert.equal(titleSpot([1280, 720], [1280, 720], null, auto), 'top');
 });
 
 test('shots move to moments with people in them', () => {
@@ -66,4 +69,12 @@ test('pictures that keep their background are never cropped', () => {
   assert.deepEqual(fitSize([101, 77]), [102, 78]);
   const b = fitBox([720, 1280], [1280, 720]);
   assert.deepEqual([b.w, Math.round(b.h), Math.round(b.y)], [720, 405, 438]);
+});
+
+test('a lamp that was taken for a person goes, people stay', () => {
+  const w = 60, h = 40, m = new Uint8Array(w * h * 4), box = (x, y, a, b) => { for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) m[(j * w + i) * 4 + 3] = 255; };
+  box(5, 5, 14, 30); box(30, 15, 8, 20); box(50, 2, 5, 3);
+  assert.equal(dropSpecks(m, w, h), 1);
+  assert.deepEqual([[10, 10], [33, 20], [52, 3]].map(([x, y]) => m[(y * w + x) * 4 + 3]), [255, 255, 0]);
+  assert.equal(dropSpecks(m, w, h), 0);
 });

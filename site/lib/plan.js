@@ -66,7 +66,8 @@ export async function makePlan({ durations, song = null, mono, bpm, seconds, son
     duration = Math.min(duration, songDur);
     if (duration < 2) throw new Error('The song needs to be at least 2 seconds long.');
     start = Math.max(0, Math.min(songStart ?? loudestStart(pcm, duration), songDur - duration));
-    ({ bpm, beats } = findBeats(pcm.subarray(Math.floor(start * RATE), Math.floor((start + duration) * RATE))));
+    // A few seconds are too short to hear a tempo in, so listen a little further.
+    ({ bpm, beats } = findBeats(pcm.subarray(Math.floor(start * RATE), Math.floor((start + Math.max(duration, 15)) * RATE)))); beats = beats.filter((t) => t < duration);
     // Start right on a beat when there is room, so the first cut lands with the music.
     if (beats.length && start + beats[0] + duration <= songDur) {
       const lead = beats[0];
@@ -92,8 +93,24 @@ export function momentAt({ beats, revealAt }, time, since = 1) {
     old, beat: Math.max(0, b) % 2, pulse: b < 0 ? 0 : Math.exp(-5 * (t - beats[b])),
     title: age < 0 ? 0 : Math.min(ramp(age, 0.3), ramp(TITLE_SECONDS - age, 0.4)),
     white: revealAt != null && old ? 1 - ramp(time - from, 0.35) : 0,
-    zoom: old ? 1 + 0.035 * Math.exp(-5 * since) : 1,
+    zoom: old ? 1 + 0.035 * Math.exp(-5 * since) : 1, since: old ? since : null,
   };
+}
+
+// The people finder sometimes picks out a lamp or a picture on the wall as well. Takes away anything that isn't joined to
+// someone and is small next to the biggest person. `rgba` holds the mask in its see-through channel. Returns how many went.
+export function dropSpecks(rgba, w, h) {
+  const label = new Int32Array(w * h), stack = [], sizes = [0];
+  for (let i = 0; i < w * h; i++) {
+    if (label[i] || rgba[i * 4 + 3] < 40) continue;
+    const id = sizes.length; let n = 0; label[i] = id; stack.push(i);
+    while (stack.length) { const k = stack.pop(), x = k % w; n++; for (const j of [x ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w]) if (j >= 0 && j < w * h && !label[j] && rgba[j * 4 + 3] >= 40) { label[j] = id; stack.push(j); } }
+    sizes.push(n);
+  }
+  const most = Math.max(...sizes), gone = sizes.map((n) => n > 0 && n < most * 0.12);
+  if (!gone.some(Boolean)) return 0;
+  for (let i = 0; i < w * h; i++) if (gone[label[i]]) rgba[i * 4 + 3] = 0;
+  return gone.filter(Boolean).length;
 }
 
 // Where the people are in a set of masks, as parts of the picture, or null if there is nobody.
@@ -147,5 +164,11 @@ export function fitBox([W, H], [w, h], zoom = 1) {
   const fits = Math.min(W / w, H / h), k = (Math.abs(w / h - W / H) < 0.01 ? Math.max(W / w, H / h) : fits) * zoom;
   return { w: w * k, h: h * k, x: (W - w * k) / 2, y: (H - h * k) / 2 };
 }
-// The title goes near the top, or lower down when that is where the faces are.
-export const titleLow = (size, frameSize, box) => { if (!box) return false; const p = standIn(size, frameSize, box); return p.y + box.y0 * p.h < 0.34 * size[1]; };
+// Where the title goes when it's left to us: big and behind the people if their heads leave room for it, lower down if
+// their faces are right at the top, and near the top when nobody was cut out.
+export function titleSpot([W, H], frameSize, box, fx) {
+  if (fx.titleAt !== 'auto') return fx.titleAt === 'behind' && !box ? 'top' : fx.titleAt;
+  if (!box) return 'top';
+  const p = standIn([W, H], frameSize, box), z = fx.size / 100, head = (p.y + p.h - (1 - box.y0) * p.h * z) / H + fx.y / 100;
+  return head > 0.15 ? 'behind' : 'low';
+}

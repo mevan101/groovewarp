@@ -72,6 +72,8 @@ ML Kit is for Android and iOS apps, so it only matters if there is a phone app l
   That covers early Louis Armstrong and Bessie Smith: a ready-made library for the 1920s scenes. Other countries differ.
 - The [Internet Archive](https://blog.archive.org/public-domain-day-2026/) holds many of them.
 - Jamendo's free API is reported as non-commercial only.
+- The [CC0-1.0-Music collection](https://github.com/SoundSafari/CC0-1.0-Music) gathers tracks from FreePD and the Free Music Archive. The site's 50 tracks come from there.
+  Some of its files carry a non-commercial tag inside, so each track's own tags were read and those were left out.
 
 ## Next, in order
 
@@ -79,4 +81,4 @@ ML Kit is for Android and iOS apps, so it only matters if there is a phone app l
 2. Put the site online and get 20 people to make a video. Count how many save or share it.
 3. Have people from each scene's country and generation check its clothes and hair.
 4. If the notebook looks good, time one clip and try it on ZeroGPU.
-5. Add a small shelf of public-domain 1920s songs.
+5. Try the live camera and a full video on real phones, both iPhone and Android.

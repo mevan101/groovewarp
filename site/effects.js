@@ -1,37 +1,113 @@
 // The moving things drawn over the live picture: light between fingers, sparks, drawings and what goes on faces.
 import { TIPS, palmOf, palmSize, middle } from './lib/hands.js';
 
+export const PALETTES = { neon: ['#ff4fa3', '#3fd8ff', '#ffc845', '#8dff6a', '#b58cff'], gold: ['#ffd76a', '#ffb52e', '#fff0b8', '#e8932a', '#ffe08f'], ice: ['#8fe9ff', '#4fb4ff', '#d8f6ff', '#6f8bff', '#b7e0ff'], fire: ['#ff5a1f', '#ffb02e', '#ff2e4d', '#ffe06a', '#ff7f3f'], white: ['#ffffff', '#fff3dd', '#e6f1ff', '#ffffff', '#fdf6ff'] };
+let thick = 1, glow = 1;
 const glowLine = (g, points, colour, width) => {
-  g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = colour;
-  const path = () => { g.beginPath(); points.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); };
-  for (const [k, a] of [[6, 0.12], [3, 0.25], [1.3, 0.9]]) { g.globalAlpha = a; g.lineWidth = width * k; path(); g.stroke(); }
-  g.globalAlpha = 0.95; g.strokeStyle = '#fff'; g.lineWidth = width * 0.5; path(); g.stroke(); g.restore();
+  width *= thick;
+  g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = colour; g.beginPath();
+  points.forEach((p, i) => { const q = points[i + 1]; if (!i) g.moveTo(p.x, p.y); else if (q) g.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2); else g.lineTo(p.x, p.y); });
+  for (const [k, a] of [[11, 0.07 * glow], [6, 0.12 * glow], [3, 0.25 * glow], [1.4, 0.9]]) { g.globalAlpha = Math.min(1, a); g.lineWidth = width * k; g.stroke(); }
+  g.globalAlpha = 0.8; g.strokeStyle = '#fff'; g.lineWidth = width * 0.42; g.stroke(); g.restore();
 };
+const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const orbs = new Map();
+// A soft round light, painted once for each colour.
+const orb = (colour) => { if (!orbs.has(colour)) { const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d'), f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, '#fff'); f.addColorStop(0.16, colour); f.addColorStop(0.42, `${colour}66`); f.addColorStop(1, `${colour}00`); g.fillStyle = f; g.fillRect(0, 0, 128, 128); if (orbs.size > 80) orbs.clear(); orbs.set(colour, c); } return orbs.get(colour); };
+const light = (g, x, y, r, colour, alpha = 1) => { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, alpha); g.drawImage(orb(colour), x - r, y - r, r * 2, r * 2); g.restore(); };
+const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
+const SCALE = [220, 261.6, 293.7, 329.6, 440, 523.3, 587.3, 659.3];
 
 export class Effects {
-  constructor() { this.bits = []; this.ink = []; this.pens = new Map(); this.was = []; }
-  spark(x, y, vx, vy, colour, life = 1, size = 1, kind = 'dot') { if (this.bits.length < 700) this.bits.push({ x, y, vx, vy, colour, life, full: life, size, kind, spin: Math.random() * 6 }); }
+  constructor() { this.bits = []; this.ink = []; this.pens = new Map(); this.was = []; this.rings = []; this.echoes = []; this.down = new Set(); this.trails = []; }
+  set({ thickness = 1, glowing = 1 }) { thick = thickness; glow = glowing; }
+  spark(x, y, vx, vy, colour, life = 1, size = 1, kind = 'dot') { if (this.bits.length < 1100) this.bits.push({ x, y, vx, vy, colour, life, full: life, size, kind, spin: Math.random() * 6 }); }
 
+  // The frame of the time window: a neon tube with bright corners.
+  edge(g, p, { u, colours, pulse, time }) {
+    p.forEach((q, i) => glowLine(g, [q, p[(i + 1) % 4]], colours[i % colours.length], (1.7 + 1.3 * pulse) * u));
+    p.forEach((q, i) => { const n = p[(i + 1) % 4], k = (time * 0.6 + i * 0.25) % 1; light(g, q.x, q.y, (24 + 18 * pulse) * u, colours[i % colours.length], glow); light(g, q.x + (n.x - q.x) * k, q.y + (n.y - q.y) * k, 18 * u, colours[(i + 1) % colours.length], glow); });
+  }
   // Threads of light from each fingertip to the same one on the other hand. They shake with the music.
   strings(g, [a, b], { u, time, pulse, colours }) {
     TIPS.forEach((t, i) => {
       const p = a[t], q = b[t], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, shake = (0.6 + 3.2 * pulse) * u * Math.min(3, d / (60 * u));
       const line = Array.from({ length: 25 }, (_, k) => { const s = k / 24, w = Math.sin(s * Math.PI) * shake * Math.sin(s * (9 + i * 3) + time * (13 + i * 2)); return { x: p.x + dx * s - (dy / d) * w, y: p.y + dy * s + (dx / d) * w }; });
       glowLine(g, line, colours[i % colours.length], 1.5 * u);
+      for (const [v, s] of [[p, 0], [q, 1]]) light(g, v.x, v.y, (15 + 12 * pulse) * u * Math.sqrt(thick), colours[(i + s) % colours.length], 0.8 * glow);
+      const bead = line[Math.floor(((time * 0.9 + i * 0.21) % 1) * 24)]; light(g, bead.x, bead.y, 17 * u, colours[(i + 2) % colours.length], glow); // a bead of light runs along each one
     });
   }
   // One hand alone gets threads between its own fingertips.
   web(g, hand, { u, colours }) { for (let i = 0; i < 4; i++) glowLine(g, [hand[TIPS[i]], hand[TIPS[i + 1]]], colours[i % colours.length], 1.2 * u); }
 
-  sparks(hands, shapes, { u, colours, pulse, dt }) {
+  // A ball of energy held between two hands. Pull them apart to make it grow. One open hand holds a small one.
+  ball(g, hands, shapes, { u, time, pulse, colours, dt, amount }) {
+    const two = hands.length === 2, spots = two ? [middle(palmOf(hands[0]), palmOf(hands[1]))] : hands.filter((_, i) => shapes[i] === 'open').map((h) => { const c = palmOf(h); return { x: c.x, y: c.y - palmSize(h) * 1.5 }; });
+    for (const c of spots) {
+      const r = (two ? Math.max(26 * u, Math.min(190 * u, (gap(palmOf(hands[0]), palmOf(hands[1])) - palmSize(hands[0])) * 0.36)) : palmSize(hands[0]) * 0.55) * (1 + 0.13 * pulse);
+      light(g, c.x, c.y, r * 2.2, colours[0], 0.45 * glow); light(g, c.x, c.y, r * 1.1, colours[1], 0.5);
+      for (let k = 0; k < 4; k++) { // rings turning around it
+        const tilt = k * 1.26 + time * (0.7 + k * 0.13), flat = Math.abs(Math.sin(time * (0.9 + k * 0.2) + k * 2)) * 0.8 + 0.12, s = Math.sin(tilt), q = Math.cos(tilt);
+        glowLine(g, Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * 6.2832, w = r * (1 + 0.05 * Math.sin(a * 6 + time * 9 + k)); const x = Math.cos(a) * w, y = Math.sin(a) * w * flat; return { x: c.x + x * q - y * s, y: c.y + x * s + y * q }; }), colours[k % colours.length], 0.55 * u);
+      }
+      // Lightning to each fingertip.
+      if (two) for (const h of hands) for (const t of TIPS) { const p = h[t], d = gap(p, c); glowLine(g, Array.from({ length: 8 }, (_, i) => { const s = i / 7, j = i && i < 7 ? d * 0.07 * (Math.random() - 0.5) * 2 : 0; return { x: p.x + (c.x - p.x) * s + j, y: p.y + (c.y - p.y) * s - j }; }), colours[t % colours.length], 0.6 * u); }
+      if (Math.random() < dt * 40 * amount) { const a = Math.random() * 6.283; this.spark(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, Math.cos(a) * 130 * u, Math.sin(a) * 130 * u, colours[Math.floor(Math.random() * colours.length)], 0.8); }
+    }
+  }
+
+  // Touching the thumb with each finger plays a note: four on each hand.
+  touch(g, hands, { u, colours, time }, play) {
+    const down = new Set(), W = g.canvas.width;
+    hands.forEach((h) => {
+      const right = hands.length === 2 ? palmOf(h).x > palmOf(hands.find((o) => o !== h)).x : palmOf(h).x > W / 2;
+      TIPS.slice(1).forEach((t, i) => {
+        const id = (right ? 4 : 0) + i, near = gap(h[4], h[t]) / palmSize(h), c = colours[id % colours.length], on = near < (this.down.has(id) ? 0.42 : 0.3);
+        light(g, h[t].x, h[t].y, (on ? 34 : 20) * u, c, 0.95);
+        if (near < 1.1) glowLine(g, [h[4], h[t]], c, (on ? 2.2 : 0.7) * u * (1.2 - near));
+        if (on) { down.add(id); if (!this.down.has(id)) { this.rings.push({ ...middle(h[4], h[t]), age: 0, colour: c }); this.spark(h[t].x, h[t].y, 0, -160 * u, c, 1.5, 1.2, 'note'); play(SCALE[id]); } }
+      });
+      light(g, h[4].x, h[4].y, 24 * u, '#ffffff', 0.7 + 0.2 * Math.sin(time * 5));
+    });
+    this.down = down;
+  }
+
+  // What the computer sees: boxes and numbers on every joint, joined by lines, as in a tracking monitor.
+  scan(g, hands, face, { u, colours, pulse, time, amount }) {
+    const spots = hands.flatMap((h) => [...TIPS, 0].map((t) => h[t])); if (face) spots.push(...[33, 263, 1, 61, 291, 10, 152].map((i) => face[i]));
+    g.save(); g.lineWidth = 1.3 * u * thick; g.font = `${17 * u}px VT323, monospace`; g.textBaseline = 'bottom';
+    const reach = 210 * u * Math.sqrt(amount);
+    spots.forEach((p, i) => { for (const q of spots.slice(i + 1)) { const d = gap(p, q); if (d < reach) { g.globalAlpha = (1 - d / reach) * 0.75; g.strokeStyle = colours[i % colours.length]; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); } } });
+    g.globalAlpha = 1;
+    spots.forEach((p, i) => { const s = (13 + 7 * Math.sin(i * 2.1) + 7 * pulse) * u, c = colours[i % colours.length]; g.strokeStyle = c; g.strokeRect(p.x - s, p.y - s, s * 2, s * 2); g.fillStyle = '#fff'; g.fillRect(p.x - 1.5 * u, p.y - 1.5 * u, 3 * u, 3 * u); g.fillStyle = c; g.fillText(`${Math.round(p.x)} ${Math.round(p.y)}`, p.x - s, p.y - s - 2 * u); });
+    for (const h of hands) for (const line of BONES) { g.strokeStyle = '#fff'; g.globalAlpha = 0.55; g.beginPath(); line.forEach((k, i) => (i ? g.lineTo(h[k].x, h[k].y) : g.moveTo(h[k].x, h[k].y))); g.stroke(); }
+    if (face) { const xs = face.map((p) => p.x), ys = face.map((p) => p.y), x = Math.min(...xs) - 12 * u, y = Math.min(...ys) - 12 * u, w = Math.max(...xs) - x + 12 * u, h = Math.max(...ys) - y + 12 * u, L = w * 0.18; g.globalAlpha = 1; g.strokeStyle = colours[1]; g.lineWidth = 2.4 * u * thick; g.beginPath(); for (const [a, b, i, j] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { g.moveTo(a + i * L, b); g.lineTo(a, b); g.lineTo(a, b + j * L); } g.stroke(); const sweep = y + h * (0.5 + 0.5 * Math.sin(time * 1.7)); g.globalAlpha = 0.5; g.beginPath(); g.moveTo(x, sweep); g.lineTo(x + w, sweep); g.stroke(); }
+    g.restore();
+  }
+
+  // Coloured shadows of where you just were, like long exposure on a dance floor. Takes one picture for each look.
+  remember(picture, mask, colours) {
+    const c = this.echoes.length > 13 ? this.echoes.shift() : document.createElement('canvas'), w = c.width = Math.round(picture.width / 2), h = c.height = Math.round(picture.height / 2), g = c.getContext('2d');
+    g.drawImage(mask, 0, 0, w, h); g.globalCompositeOperation = 'source-in'; g.drawImage(picture, 0, 0, w, h); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.62; g.fillStyle = colours[(this.turn = (this.turn || 0) + 1) % colours.length]; g.fillRect(0, 0, w, h); this.echoes.push(c);
+  }
+  trail(g, { pulse, amount }) {
+    if (this.echoes.length < 3) return;
+    const now = this.echoes.at(-1), all = this.all ||= document.createElement('canvas'), a = all.getContext('2d'); all.width = now.width; all.height = now.height;
+    a.globalCompositeOperation = 'lighter'; const list = this.echoes.slice(0, -2).filter((_, i) => i % 2 === 0); list.forEach((e, i) => { a.globalAlpha = Math.min(1, ((i + 1) / list.length) * (0.55 + 0.4 * pulse) * amount); a.drawImage(e, 0, 0); });
+    a.globalCompositeOperation = 'destination-out'; a.globalAlpha = 1; a.drawImage(now, 0, 0); // never on top of you
+    g.save(); g.globalCompositeOperation = 'screen'; g.drawImage(all, 0, 0, g.canvas.width, g.canvas.height); g.restore();
+  }
+
+  sparks(hands, shapes, { u, colours, pulse, dt, amount = 1 }) {
     hands.forEach((h, i) => {
       const c = palmOf(h), r = palmSize(h), was = this.was[i];
       const pick = () => colours[Math.floor(Math.random() * colours.length)];
       if (shapes[i] === 'open') {
-        for (const t of TIPS) if (Math.random() < dt * 34) this.spark(h[t].x, h[t].y, (Math.random() - 0.5) * 60 * u, (-90 - Math.random() * 120) * u, pick(), 0.9, 1 + pulse, Math.random() < 0.3 ? 'star' : 'dot');
+        for (const t of TIPS) if (Math.random() < dt * 34 * amount) this.spark(h[t].x, h[t].y, (Math.random() - 0.5) * 60 * u, (-90 - Math.random() * 120) * u, pick(), 0.9, 1 + pulse, Math.random() < 0.3 ? 'star' : 'dot');
         // Opening a fist throws everything out.
-        if (was === 'fist') for (let k = 0; k < 90; k++) { const a = Math.random() * 6.283, v = (160 + Math.random() * 480) * u; this.spark(c.x, c.y, Math.cos(a) * v, Math.sin(a) * v - 80 * u, pick(), 1.4, 1.6, ['dot', 'star', 'paper'][k % 3]); }
-      } else if (shapes[i] === 'fist' && Math.random() < dt * 60) {
+        if (was === 'fist') for (let k = 0; k < 90 * amount; k++) { const a = Math.random() * 6.283, v = (160 + Math.random() * 480) * u; this.spark(c.x, c.y, Math.cos(a) * v, Math.sin(a) * v - 80 * u, pick(), 1.4, 1.6, ['dot', 'star', 'paper'][k % 3]); }
+      } else if (shapes[i] === 'fist' && Math.random() < dt * 60 * amount) {
         const a = Math.random() * 6.283, d = r * 1.9; this.spark(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, -Math.cos(a) * d * 2.4, -Math.sin(a) * d * 2.4, pick(), 0.4, 1, 'dot');
       }
       if (shapes[i] !== 'other') this.was[i] = shapes[i];
@@ -58,38 +134,79 @@ export class Effects {
   }
 
   // Drawings, sparks and notes move every picture, even between two looks at the hands.
-  move(g, { u, dt, pulse }) {
+  move(g, { u, dt, pulse, time, fade }) {
+    if (fade) this.ink = this.ink.filter((l) => { if (time - l.seen > fade) l.points.splice(0, Math.ceil(l.points.length * dt * 3) + 1); return l.points.length > 1 || time - l.seen < 0.3; });
+    this.rings = this.rings.filter((r) => (r.age += dt) < 0.7);
+    for (const r of this.rings) { const k = r.age / 0.7; g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - k; g.strokeStyle = r.colour; g.lineWidth = 6 * u * (1 - k) * thick; g.beginPath(); g.arc(r.x, r.y, (18 + 120 * Math.sqrt(k)) * u, 0, 7); g.stroke(); g.restore(); light(g, r.x, r.y, (60 * (1 - k) + 10) * u, r.colour, 1 - k); }
     for (const l of this.ink) if (l.points.length > 1) glowLine(g, l.points, l.colour, (2.1 + pulse) * u);
     g.save(); g.globalCompositeOperation = 'lighter';
     this.bits = this.bits.filter((b) => (b.life -= dt) > 0);
     for (const b of this.bits) {
-      b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - 1.2 * dt; b.vy += (b.kind === 'note' ? -20 : 190) * u * dt; b.spin += dt * 5;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - 1.2 * dt; b.vy += (b.kind === 'note' || b.kind === 'heart' ? -20 : 190) * u * dt; b.spin += dt * 5;
       const a = Math.min(1, (b.life / b.full) * 1.6), r = 3.4 * u * b.size; g.fillStyle = b.colour; g.globalAlpha = a;
-      if (b.kind === 'dot') { g.beginPath(); g.arc(b.x, b.y, r, 0, 7); g.fill(); g.globalAlpha = a * 0.25; g.beginPath(); g.arc(b.x, b.y, r * 2.6, 0, 7); g.fill(); }
-      else if (b.kind === 'note') { g.globalCompositeOperation = 'source-over'; g.font = `${r * 8}px sans-serif`; g.textAlign = 'center'; g.shadowColor = b.colour; g.shadowBlur = r * 2; g.fillText('\u266B\uFE0E', b.x + Math.sin(b.spin) * 5 * u, b.y); g.shadowBlur = 0; g.globalCompositeOperation = 'lighter'; }
+      if (b.kind === 'dot') g.drawImage(orb(b.colour), b.x - r * 4, b.y - r * 4, r * 8, r * 8);
+      else if (b.kind === 'note' || b.kind === 'heart') { g.globalCompositeOperation = 'source-over'; g.font = `${r * 8}px sans-serif`; g.textAlign = 'center'; g.shadowColor = b.colour; g.shadowBlur = r * 2; g.fillText(b.text || '\u266B\uFE0E', b.x + Math.sin(b.spin) * 5 * u, b.y); g.shadowBlur = 0; g.globalCompositeOperation = 'lighter'; }
       else { g.save(); g.translate(b.x, b.y); g.rotate(b.spin); if (b.kind === 'paper') g.fillRect(-r * 1.5, -r * 0.8, r * 3, r * 1.6 * Math.abs(Math.cos(b.spin))); else { g.beginPath(); for (let k = 0; k < 8; k++) { const q = k % 2 ? r * 0.6 : r * 2.4; g.lineTo(Math.cos(k * 0.785) * q, Math.sin(k * 0.785) * q); } g.closePath(); g.fill(); } g.restore(); }
     }
     g.restore();
   }
 
   // Notes fly out of an open mouth.
-  sing(face, { u, dt, colours }) {
+  sing(face, { u, dt, colours, mouth = 'notes' }) {
+    if (mouth === 'none') return;
     const open = Math.hypot(face[13].x - face[14].x, face[13].y - face[14].y) / (Math.hypot(face[78].x - face[308].x, face[78].y - face[308].y) || 1);
     this.next = (this.next || 0) - dt;
     if (open < 0.34 || this.next > 0) return;
     this.next = 0.16; const m = middle(face[13], face[14]);
-    this.spark(m.x, m.y, (Math.random() - 0.5) * 240 * u, (-140 - Math.random() * 120) * u, colours[Math.floor(Math.random() * colours.length)], 1.7, 1.1, 'note');
+    this.spark(m.x, m.y, (Math.random() - 0.5) * 240 * u, (-140 - Math.random() * 120) * u, colours[Math.floor(Math.random() * colours.length)], 1.7, 1.1, { hearts: 'heart', fire: 'star' }[mouth] || 'note');
+    if (mouth === 'hearts') this.bits.at(-1).text = '\u2665\uFE0E';
+    if (mouth === 'fire') { this.next = 0.03; }
   }
 
   // Every point the tracker sees on the face, with the eyes, brows, irises and lips picked out.
-  mesh(g, face, { u, colours, pulse }) {
+  mesh(g, face, { u, colours, pulse, facePower: k = 0.8 }) {
     u *= Math.min(1.6, Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / (300 * u)); // finer lines on a smaller face
     const W = window, stroke = (list, colour, width, alpha) => { g.strokeStyle = colour; g.lineWidth = width * u; g.globalAlpha = alpha; g.beginPath(); for (const [a, b] of list) if (face[a] && face[b]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); };
     g.save(); g.lineCap = 'round'; g.globalCompositeOperation = 'lighter';
-    stroke(W.FACEMESH_TESSELATION, colours[0], 0.6, 0.16 + 0.3 * pulse);
+    stroke(W.FACEMESH_TESSELATION, colours[0], 0.6, (0.16 + 0.3 * pulse) * k * 1.3);
     g.shadowColor = colours[1]; g.shadowBlur = 8 * u;
-    for (const [n, c] of [['FACE_OVAL', 0], ['LEFT_EYE', 1], ['RIGHT_EYE', 1], ['LEFT_EYEBROW', 2], ['RIGHT_EYEBROW', 2], ['LIPS', 3]]) stroke(W[`FACEMESH_${n}`], colours[c % colours.length], 1.7, 0.85);
+    for (const [n, c] of [['FACE_OVAL', 0], ['LEFT_EYE', 1], ['RIGHT_EYE', 1], ['LEFT_EYEBROW', 2], ['RIGHT_EYEBROW', 2], ['LIPS', 3]]) stroke(W[`FACEMESH_${n}`], colours[c % colours.length], 1.7, k);
     if (face.length > 468) for (const c of [468, 473]) { const r = Math.hypot(face[c].x - face[c + 1].x, face[c].y - face[c + 1].y); g.strokeStyle = '#fff'; g.beginPath(); g.arc(face[c].x, face[c].y, r, 0, 7); g.stroke(); }
+    g.restore();
+  }
+
+  // The face covered in little mirrors that catch the lights.
+  mirror(g, face, { colours, pulse, time, facePower: k }) {
+    const T = window.FACEMESH_TESSELATION; g.save(); g.lineWidth = 0.6;
+    // The outline list holds each triangle as three edges in a row.
+    for (let i = 0; i + 2 < T.length; i += 3) {
+      const [a, b, c] = [T[i][0], T[i][1], T[i + 1][1]].map((n) => face[n]); if (!a || !b || !c) continue;
+      const nx = (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y), ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z), n = Math.hypot(nx, ny) || 1;
+      const shine = 0.5 + 0.5 * Math.sin((nx / n) * 4 + (ny / n) * 3 + time * 2.2 + i * 1.7), hot = Math.sin(i * 12.9 + time * 3) > 0.93 - 0.12 * pulse;
+      g.globalAlpha = (hot ? 0.95 : 0.25 + 0.5 * shine) * k; g.fillStyle = hot ? '#fff' : shine > 0.62 ? colours[i % colours.length] : shine > 0.3 ? '#c4cad8' : '#5c6377';
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.fill();
+    }
+    this.features(g, face, '#ffffff', 1.1, k); g.restore();
+  }
+  features(g, face, colour, width, alpha) {
+    const s = Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / 300; g.save(); g.globalAlpha = alpha; g.strokeStyle = colour; g.lineWidth = width * 1.8 * s; g.lineCap = 'round'; g.beginPath();
+    for (const n of ['LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS']) for (const [a, b] of window[`FACEMESH_${n}`]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); g.restore();
+  }
+  // Lips, eyes and brows as neon tubes, with stripes on the cheeks.
+  neon(g, face, { colours, pulse, facePower: k }) {
+    const s = Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / 300, tube = (list, c, w) => glowLine(g, list.map((i) => face[i]), c, w * s * (0.7 + 0.6 * k) * (1 + 0.3 * pulse) / Math.sqrt(thick));
+    g.save(); const [a, b, c, d] = colours;
+    for (const l of [[61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291], [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291]]) tube(l, a, 1.7);
+    for (const l of [[70, 63, 105, 66, 107], [336, 296, 334, 293, 300]]) tube(l, b, 1.9);
+    for (const l of [[33, 161, 160, 159, 158, 157, 133, 153, 145, 163, 33], [263, 388, 387, 386, 385, 384, 362, 380, 374, 390, 263]]) tube(l, c, 1.1);
+    for (const l of [[116, 50, 36], [123, 187, 205], [345, 280, 266], [352, 411, 425]]) tube(l, d, 1.7);
+    tube([10, 151, 9, 8], a, 1.2); g.restore();
+  }
+  // Specks that stay on the skin and twinkle.
+  glitter(g, face, { colours, time, pulse, facePower: k }) {
+    const s = Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / 300, zones = [116, 117, 118, 119, 50, 101, 36, 205, 187, 123, 111, 31, 345, 346, 347, 348, 280, 330, 266, 425, 411, 352, 340, 261, 156, 70, 46, 383, 300, 276];
+    g.save();
+    zones.forEach((z, i) => { for (let j = 0; j < 3; j++) { const p = face[z], a = i * 2.4 + j * 2.1, r = (4 + 8 * ((i * 7 + j * 5) % 9) / 9) * s, x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r, t = 0.5 + 0.5 * Math.sin(time * (2 + (i % 5)) + i * 3 + j * 2), z2 = (1.6 + 3.4 * t * t + 2 * pulse * (j === 0)) * s; g.globalAlpha = (0.35 + 0.65 * t) * k; g.fillStyle = t > 0.8 ? '#fff' : colours[(i + j) % colours.length]; g.beginPath(); for (let q = 0; q < 8; q++) { const w = q % 2 ? z2 * 0.35 : z2 * 1.3; g.lineTo(x + Math.cos(q * 0.785) * w, y + Math.sin(q * 0.785) * w); } g.fill(); if (t > 0.9) light(g, x, y, 11 * s, '#ffffff', 0.7 * k); } });
     g.restore();
   }
 
@@ -119,5 +236,5 @@ export class Effects {
     g.beginPath(); g.moveTo(-d * 0.33 + eye * 0.8, -eye * 0.2); g.quadraticCurveTo(0, -eye * 0.42, d * 0.33 - eye * 0.8, -eye * 0.2); g.stroke();
     g.restore();
   }
-  clear() { this.bits = []; this.ink = []; this.pens.clear(); }
+  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); }
 }

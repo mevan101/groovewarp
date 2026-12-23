@@ -1,6 +1,7 @@
-// Draws every picture of the video on the graphics chip: the place, the people in it, the film look
+// Draws every picture of the video on the graphics chip: the place, the people in it, the film look, the effects
 // and the title. The preview, the finished video and the live camera all use it, so they always match.
-import { LOOKS } from './lib/looks.js';
+import { gradeOf } from './lib/looks.js';
+import { DEFAULTS, rgb } from './lib/settings.js';
 
 const VERT = `#version 300 es
 in vec2 p; out vec2 uv; void main() { uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0., 1.); }`;
@@ -13,11 +14,14 @@ void main() { vec2 q = vec2(uv.x, 1. - uv.y); o = vec4(mix(texture(now, q).a, te
 // Positions are measured from the top left, in parts of the picture.
 const PLACE = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D frame, mask, place; uniform vec4 box; uniform vec2 size, frameSize; uniform float cut, pulse, lit; uniform bool cover;
+uniform sampler2D frame, mask, place0, place1, title; uniform vec4 box; uniform vec3 cam, glowColour; uniform vec2 size, frameSize;
+uniform float cut, pulse, swap, light, shadow, softness, roomLight, glow, line, sticker, copies, behind; uniform bool cover;
 vec2 inBox(vec2 q) { return (q - box.xy) / box.zw; }
 float inside(vec2 q) { vec2 e = step(vec2(0.), q) * step(q, vec2(1.)); return e.x * e.y; }
 vec3 pic(vec2 q, float lod) { return textureLod(frame, q, lod).rgb; }
 float soft(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod).r * inside(q); }
+vec3 room(vec2 q, float lod) { return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
+float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(textureSize(mask, 0)); for (int i = 0; i < 12; i++) { float a = float(i) * .5236; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 12.; }
 // The mask is small, so near an edge it follows the colours of the sharp picture.
 float person(vec2 q) {
   float m = soft(q, 0.);
@@ -32,15 +36,31 @@ float person(vec2 q) {
 void main() {
   vec2 q = vec2(uv.x, 1. - uv.y), f = inBox(q); vec3 c; float who = 0.;
   if (cut > 0.) {
-    vec3 bg = textureLod(place, (q - .5) / (1. + pulse * .012) + .5, 0.).rgb * (1. + pulse * .16);
-    float m = smoothstep(.36, .72, person(f)), near = soft(f - vec2(0., .02), 4.);
-    vec3 light = textureLod(place, vec2(q.x, .35), 6.).rgb;
-    bg *= 1. - .34 * near;
+    vec2 b = (q - .5) / cam.z + .5 + cam.xy; vec3 bg;
+    bg = room(b, 0.);
+    bg *= roomLight * (1. + pulse * .13);
+    if (behind > 0.) { vec4 t = texture(title, q); bg = bg * (1. - t.a * behind) + t.rgb * behind; }
+    float e = .06 + softness * .2, m = smoothstep(.6 - e, .6 + e, person(f));
+    // Copies stand further back, smaller and a little darker.
+    for (int k = int(copies) * 2; k >= 1; k--) {
+      float n = ceil(float(k) / 2.), s = mod(float(k), 2.) * 2. - 1., z = 1. - .13 * n; vec2 foot = vec2(box.x + box.z * .5, min(1.02, box.y + box.w));
+      vec2 g = inBox((q - foot - vec2(s * n * .235, -.028 * n)) / z + foot); float a = smoothstep(.4, .62, soft(g, 0.)); vec3 them = pic(clamp(g, 0., 1.), 0.) * (1. - .17 * n);
+      bg *= 1. - .3 * shadow * soft(g - vec2(0., .02), 4.); bg = mix(bg, them * mix(vec3(1.), normalize(room(vec2(q.x, .4), 6.) + .08) * 1.73, .35 * light), a);
+    }
+    bg *= 1. - .62 * shadow * soft(f - vec2(.012, .03), 4.) * (1. - m);
+    float near = around(f, 5., 2.), wide = around(f, 13., 3.);
+    if (glow > 0.) bg += glowColour * (1.15 * near + .75 * wide) * glow * (.75 + .6 * pulse);
+    if (line > 0.) { float ring = smoothstep(.02, .22, around(f, 3.4, 0.)) * (1. - m); bg = mix(bg, mix(glowColour, vec3(1.), .55), ring); bg += glowColour * wide * .8 * (.7 + .5 * pulse); }
+    if (sticker > 0.) bg = mix(bg, glowColour, smoothstep(.05, .2, around(f, 4.5, .5)));
     vec3 me = pic(clamp(f, 0., 1.), 0.);
-    // A touch of the room's light on the person, strongest along their outline.
-    float rim = m * (1. - smoothstep(.4, .8, soft(f, 2.)));
-    float bright = max(max(light.r, light.g), max(light.b, .12));
-    me = mix(me, me * (light / bright) * 1.15, .16 * lit); me += light * rim * .4 * lit;
+    // The room lights the people: its colour, how bright it is, and a rim from each side.
+    vec3 all = room(vec2(q.x, .4), 7.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
+    float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
+    me *= mix(vec3(1.), mix(vec3(1.), tint, .32) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .4 * light);
+    vec2 px = 3. / vec2(textureSize(mask, 0)); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
+    float night = 1. - .85 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
+    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.7 * m + all * edge * .35) * night * light;
+    me = mix(me, room(b, 4.) * roomLight, edge * .22 * light);
     c = mix(bg, me, m); who = m;
   } else {
     float s = inside(f);
@@ -53,35 +73,104 @@ void main() {
   o = vec4(c, who);
 }`;
 
+// Blurs a place like a lens focused on the people, not the wall. Done once for each place, not for every picture.
+const LENS = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; uniform sampler2D place; uniform vec2 size; uniform float blur;
+void main() {
+  vec2 r = vec2(size.y / size.x, 1.) * blur * .05; float lod = max(0., log2(blur * .05 * size.y * .3)), n = 1.5; vec3 c = textureLod(place, uv, lod).rgb * n;
+  for (int i = 1; i < 48; i++) { float t = float(i) * 2.39996, d = sqrt(float(i) / 48.); vec3 s = textureLod(place, uv + vec2(cos(t), sin(t)) * d * r, lod).rgb; float w = 1. + 2. * max(s.r, max(s.g, s.b)); c += s * w; n += w; }
+  o = vec4(c / n, 1.);
+}`;
+
 const FILM = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D scene, title; uniform vec2 size; uniform float time, on, white, titleOn;
-uniform float sat, contrast, lift, top, blur, grain, edge, lines, shift, flicker, mono; uniform vec3 dark, mid, light;
+uniform sampler2D scene, title, border; uniform vec2 size, slide; uniform float time, on, white, titleOn, borderOn, zoom, turn, smear, split, flip, extraPower; uniform int extra;
+uniform float sat, contrast, lift, top, blur, grain, edge, lines, shift, flicker, mono, bright; uniform vec3 dark, mid, light;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-vec3 at(vec2 q) { float s = shift * .001 * on; return s > 0. ? vec3(texture(scene, q + vec2(s, 0.)).r, texture(scene, q).g, texture(scene, q - vec2(s, 0.)).b) : texture(scene, q).rgb; }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
+float cloud(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 7.1; a *= .5; } return s; }
+// Zooms, slides and turns, folding back at the edges so no gap ever shows.
+vec2 warp(vec2 q, float z) { float asp = size.x / size.y; q -= .5; q.x = mix(q.x, -q.x, flip) * asp; float s = sin(turn), k = cos(turn); q = mat2(k, s, -s, k) * q / z; q.x /= asp; q += .5 + slide; return 1. - abs(1. - mod(q, 2.)); }
+vec4 tap(vec2 q) { float s = (shift * .001 + split * .014) * on; vec4 c = texture(scene, q); if (s > 0.) { c.r = texture(scene, q + vec2(s, 0.)).r; c.b = texture(scene, q - vec2(s, 0.)).b; } return c; }
+vec4 at(vec2 q) {
+  if (smear <= .01) return tap(warp(q, zoom));
+  vec4 c = vec4(0.); for (int i = 0; i < 10; i++) { float k = float(i) / 9. - .5; c += tap(warp(q + slide * k * smear * .5, zoom * (1. + k * smear * .28))); } return c / 10.;
+}
+vec3 party(float h) { return .55 + .45 * cos(6.283 * (h + vec3(0., .33, .67))); }
+// Things in the air. Each layer is a grid of cells, with one thing in each, moved by the clock.
+vec4 air(vec2 q, float who) {
+  vec2 p = vec2(q.x * size.x / size.y, q.y); vec3 c = vec3(0.); float a = 0., n = extraPower;
+  if (extra == 1) for (int i = 0; i < 4; i++) { // confetti
+    float L = float(i), g = 7. + L * 3.5; vec2 u = p * g; u.y += time * (2.4 + L * .7); u.x += sin(time * .8 + L * 2.) * .5; vec2 id = floor(u); float h = rnd(id + L * 17.); if (h > n * .6) continue;
+    vec2 f = fract(u) - .5 - (vec2(rnd(id + 3.1), rnd(id + 5.7)) - .5) * .5; float t = time * (2. + 4. * h) + h * 40., s = sin(t), k = cos(t); f = mat2(k, s, -s, k) * f; f.y /= max(.18, abs(sin(t * 1.7)));
+    float w = step(abs(f.x), .15) * step(abs(f.y), .1) * (i > 1 ? 1. - who : 1.); c = mix(c, party(rnd(id + 9.)) * (.6 + .5 * abs(sin(t))), w); a = max(a, w);
+  } else if (extra == 2) for (int i = 0; i < 3; i++) { // soft round lights
+    float L = float(i), g = 2.6 + L * 1.5; vec2 u = p * g + vec2(sin(time * .13 + L) * .8, -time * (.1 + .05 * L)); vec2 id = floor(u); float h = rnd(id + L * 11.); if (h > n) continue;
+    vec2 f = fract(u) - .5 - (vec2(rnd(id + 1.7), rnd(id + 4.2)) - .5) * .4; float r = .16 + .13 * rnd(id + 8.), d = length(f), w = smoothstep(r, r - .05, d) * (.55 + .45 * smoothstep(r - .09, r, d)) * (.5 + .5 * sin(time * (.6 + h) + h * 30.)); w *= i > 0 ? 1. - who : .6; c += party(h * 3. + .1) * w * .5;
+  } else if (extra == 3) { float s = cloud(vec2(p.x * 2.2 - time * .16, p.y * 3. - time * .07)) * cloud(vec2(p.x * 3. + time * .11, p.y * 2.4)); s = smoothstep(.12, .5, s) * (.35 + .8 * smoothstep(.75, .0, q.y)) * n * 1.25 * (1. - .55 * who); return vec4(texture(scene, vec2(.5, .6)).rgb * .4 + textureLod(scene, uv, 0.).rgb * .3 + .22, min(.85, s)); }
+  else if (extra == 4) for (int i = 0; i < 3; i++) { // sparkles
+    float L = float(i), g = 6. + L * 4.; vec2 u = p * g; vec2 id = floor(u); float h = rnd(id + L * 13. + floor(time * .7 + rnd(id) * 5.) * 3.); if (h > n * .5) continue;
+    vec2 f = abs(fract(u) - .5 - (vec2(rnd(id + 2.), rnd(id + 6.)) - .5) * .6); float t = fract(time * .7 + rnd(id) * 5.), k = sin(t * 3.1416), w = k * (.012 / (f.x * f.y * 40. + .012)) * smoothstep(.36 * k, 0., length(f)); c += vec3(1., .95, .82) * w;
+  } else if (extra == 5) { float d = length((q - vec2(1.05 + .1 * sin(time * .5), .3 + .4 * sin(time * .23))) * vec2(1.3, .8)), e = length((q - vec2(-.08 + .12 * sin(time * .37), .75 + .2 * cos(time * .31))) * vec2(1.4, .9)); c = (vec3(1., .42, .1) * smoothstep(.75, .0, d) * (.7 + .3 * sin(time * 1.3)) + vec3(1., .15, .35) * smoothstep(.6, .0, e) * (.6 + .4 * sin(time * .9 + 2.))) * n * 1.3; }
+  else if (extra == 7) for (int i = 0; i < 3; i++) { float L = float(i), g = 26. + L * 16.; vec2 u = vec2(p.x + p.y * .12, p.y) * vec2(g, 2.2 + L); u.y += time * (5.5 + L * 1.6) + rnd(vec2(floor(u.x), L)) * 9.; vec2 id = floor(u), f = fract(u); float w = step(rnd(id + L), n * .6) * smoothstep(.16, .0, abs(f.x - .5)) * smoothstep(0., .5, f.y) * smoothstep(1., .85, f.y); c += vec3(.72, .8, .95) * w * .34 * (i > 0 ? 1. - who : 1.); }
+  else if (extra == 8) for (int i = 0; i < 5; i++) { float L = float(i), g = 5. + L * 3.4; vec2 u = p * g; u.y += time * (1. + .22 * L); u.x += sin(time * .6 + L * 1.7 + u.y * .4) * .5; vec2 id = floor(u); if (rnd(id + L * 7.) > n * .9) continue; float d = length(fract(u) - .5 - (vec2(rnd(id + 1.), rnd(id + 2.)) - .5) * .6); c += vec3(.95, .97, 1.) * smoothstep(.13, .02, d) * .85 * (i > 1 ? 1. - who : 1.); }
+  return a > 0. ? vec4(c, a) : vec4(c, -1.);
+}
 void main() {
-  float unit = min(size.x, size.y) / 720.; vec2 px = unit / size; vec3 c = at(uv); float who = texture(scene, uv).a;
+  float unit = min(size.x, size.y) / 720.; vec2 px = unit / size; vec4 first = at(uv); vec3 c = first.rgb; float who = first.a;
   if (on > 0.) {
-    if (blur != 0.) {
-      vec3 b = vec3(0.); for (int i = 0; i < 8; i++) { float a = float(i) * .7854; b += at(uv + vec2(cos(a), sin(a)) * px * abs(blur) * 1.7); }
-      b /= 8.; c = blur > 0. ? mix(c, b, .62) : c + (c - b) * -blur;
+    if (blur != 0. && smear <= .01) {
+      vec3 b = vec3(0.); for (int i = 0; i < 8; i++) { float a = float(i) * .7854; b += tap(warp(uv + vec2(cos(a), sin(a)) * px * abs(blur) * 1.7, zoom)).rgb; }
+      b /= 8.; c = blur > 0. ? mix(c, b, min(1., .62 * blur + .2)) : c + (c - b) * -blur;
     }
+    if (extra > 0 && extra != 6) { vec4 e = air(uv, who); c = e.a >= 0. ? mix(c, e.rgb, e.a) : 1. - (1. - clamp(c, 0., 1.)) * (1. - clamp(e.rgb, 0., 1.)); }
     float y = dot(c, vec3(.299, .587, .114));
-    c = mix(vec3(y), c, sat * (1. - mono)); c = (c - .5) * contrast + .5;
+    c = mix(vec3(y), c, sat * (1. - mono)); c = (c - .5) * contrast + .5 + bright * .7;
     y = clamp(dot(c, vec3(.299, .587, .114)), 0., 1.);
     // Skin keeps more of its own colour than the room does.
     float tint = 1. - .35 * who * (1. - mono);
     c += tint * (dark * (1. - smoothstep(0., .5, y)) + mid * (1. - abs(y * 2. - 1.)) + light * smoothstep(.5, 1., y));
     c = lift + c * (top - lift);
     vec2 cell = floor(uv * size / max(1., 1.6 * unit));
-    c += (rnd(cell + floor(time * 24.) * 17.3) - .5) * grain * 2. * (.55 + .45 * (1. - y)) * (1. - .4 * who);
-    if (lines > 0.) c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit)));
-    vec2 e = uv - .5; c *= 1. - edge * smoothstep(.12, .62, dot(e, e) * 1.6);
+    c += (rnd(cell + floor(time * 24.) * 17.3) - .5) * grain * 1.25 * (.55 + .45 * (1. - y)) * (1. - .4 * who);
+    if (lines > 0.) { c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit))); float roll = fract(uv.y * .9 + time * .11); c += lines * .22 * smoothstep(.0, .03, roll) * smoothstep(.09, .03, roll); }
+    if (extra == 6) { // scratches, hairs and dust, new ones twelve times a second
+      float k = floor(time * 12.);
+      for (int i = 0; i < 4; i++) { float L = float(i), x = rnd(vec2(floor(time * (.7 + L * .4)), L)) + (rnd(vec2(k, L)) - .5) * .006; if (rnd(vec2(k, L + 9.)) < extraPower * .85) c += (L < 2. ? .3 : -.24) * smoothstep(.0018, .0, abs(uv.x - x)) * (.4 + .6 * noise(vec2(uv.y * 9., k))); }
+      vec2 d = uv * vec2(size.x / size.y, 1.) * 14.; float h = rnd(floor(d) + k * 3.); if (h < extraPower * .05) { float r = length(fract(d) - .5 + .25 * (noise(d * 6.) - .5)); c = mix(c, vec3(h < extraPower * .025 ? .05 : .95), smoothstep(.17, .1, r) * .85); }
+      c *= 1. - extraPower * .1 * rnd(vec2(k, 1.));
+    }
+    vec2 e = uv - .5; c *= 1. - min(1., edge * smoothstep(.12, .62, dot(e, e) * 1.6));
     c *= 1. + flicker * (sin(time * 41.) * .6 + sin(time * 97.) * .4);
   }
   if (titleOn > 0.) { vec4 t = texture(title, vec2(uv.x, 1. - uv.y)); c = c * (1. - t.a * titleOn) + t.rgb * titleOn; }
-  o = vec4(mix(clamp(c, 0., 1.), vec3(1.), white), 1.);
+  if (borderOn > 0.) { vec4 t = texture(border, vec2(uv.x, 1. - uv.y)); c = c * (1. - t.a) + t.rgb; }
+  o = vec4(mix(clamp(c, 0., 1.), vec3(1.), clamp(white, 0., 1.)), 1.);
 }`;
+const EXTRAS = ['none', 'confetti', 'bokeh', 'smoke', 'sparkle', 'leaks', 'scratches', 'rain', 'snow'];
+
+// What the camera, the beat and the cuts do to the whole picture at one moment. `since`: seconds since the last cut, or null.
+export function motion(f, { time, pulse, beat, since = null }) {
+  const p = (f.beatPower / 100) * pulse, m = { zoom: 1, turn: 0, slide: [0, 0], smear: 0, split: 0, flip: 0, white: 0, cam: [0, 0, 1.03] };
+  if (f.beat === 'zoom') m.zoom += 0.13 * p;
+  if (f.beat === 'shake') { m.zoom += 0.05 * p; m.slide = [Math.sin(time * 71) * 0.022 * p, Math.cos(time * 83) * 0.018 * p]; m.turn = Math.sin(time * 57) * 0.022 * p; }
+  if (f.beat === 'split') m.split = 1.5 * p;
+  if (f.beat === 'flash') m.white = 0.55 * p;
+  if (f.beat === 'strobe') { m.flip = beat; m.zoom += 0.04 * p; }
+  if (f.move === 'push') { const k = 0.5 - 0.5 * Math.cos(time * 0.35); m.cam = [0, -0.006 * k, 1.02 + 0.1 * k]; }
+  if (f.move === 'drift') m.cam = [Math.sin(time * 0.55) * 0.032, 0, 1.08];
+  if (f.move === 'sway') { m.cam = [Math.sin(time * 1.3) * 0.009 + Math.sin(time * 2.9) * 0.004, Math.sin(time * 1.7) * 0.007, 1.04]; m.turn += Math.sin(time * 1.1) * 0.008; m.zoom += 0.02; }
+  if (since != null && since < 0.5) {
+    const k = Math.exp(-9 * since);
+    if (f.cutStyle === 'zoom') { m.zoom += 0.55 * k; m.smear = 2 * k; }
+    if (f.cutStyle === 'whip') { m.slide = [m.slide[0] + 0.75 * k, m.slide[1]]; m.smear = 2.4 * k; }
+    if (f.cutStyle === 'spin') { m.turn += 1.5 * k; m.zoom += 0.35 * k; m.smear = k; }
+    if (f.cutStyle === 'flash') m.white = Math.max(m.white, 0.85 * k);
+  }
+  return m;
+}
+// The two sets of lights fade into each other, which takes a tenth of a second.
+const lightsAt = (beat, pulse, amount) => { const k = Math.min(1, -Math.log(Math.max(1e-6, pulse)) / 5 / 0.1), s = beat ? k : 1 - k; return 0.5 + (s - 0.5) * amount; };
 
 export class Stage {
   constructor(canvas) {
@@ -89,10 +178,10 @@ export class Stage {
     const g = this.g = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     if (!g) throw new Error("This browser can't draw video effects. Try an up-to-date Chrome or Safari.");
     this.quad = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, this.quad); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
-    [this.pMask, this.pPlace, this.pFilm] = [MASK, PLACE, FILM].map((f) => this.program(f));
-    this.t = Object.fromEntries(['frame', 'rawMask', 'title', 'place0', 'place1'].map((n) => [n, this.texture()]));
+    [this.pMask, this.pPlace, this.pLens, this.pFilm] = [MASK, PLACE, LENS, FILM].map((f) => this.program(f));
+    this.t = Object.fromEntries(['frame', 'rawMask', 'title', 'border', 'place0', 'place1'].map((n) => [n, this.texture()]));
     this.masks = [this.target(256, 256, true), this.target(256, 256, true)];
-    this.fresh = true; this.keys = {};
+    this.keys = {};
   }
   program(frag) {
     const { g } = this, p = g.createProgram();
@@ -140,6 +229,7 @@ export class Stage {
       const [loc, type] = at[k];
       if (type === g.SAMPLER_2D) { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, v); g.uniform1i(loc, unit++); }
       else if (type === g.BOOL) g.uniform1i(loc, v ? 1 : 0);
+      else if (type === g.INT) g.uniform1i(loc, v);
       else if (Array.isArray(v)) g[`uniform${v.length}f`](loc, ...v);
       else g.uniform1f(loc, v);
     }
@@ -155,13 +245,31 @@ export class Stage {
   }
   // Pictures that stay the same are only sent once.
   place(key, draw) { if (this.keys.place !== key) { this.keys.place = key; for (const b of [0, 1]) this.load(this.t[`place${b}`], draw(b), true); } }
-  title(key, canvas) { if (this.keys.title !== key) { this.keys.title = key; this.load(this.t.title, canvas); } }
+  still(name, key, draw) { if (this.keys[name] !== key) { this.keys[name] = key; this.load(this.t[name], draw()); } }
 
+  lens(amount, W, H) {
+    const key = `${this.keys.place}|${amount}|${W}x${H}`; if (this.keys.lens === key) return this.soft.map((t) => t.tex);
+    if (this.soft?.[0].w !== W || this.soft?.[0].h !== H) { this.soft?.forEach((t) => { this.g.deleteTexture(t.tex); this.g.deleteFramebuffer(t.fb); }); this.soft = [this.target(W, H, true), this.target(W, H, true)]; }
+    this.soft.forEach((t, b) => { this.run(this.pLens, t, { place: this.t[`place${b}`], size: [W, H], blur: (amount / 100) ** 1.4 }); this.g.bindTexture(this.g.TEXTURE_2D, t.tex); this.g.generateMipmap(this.g.TEXTURE_2D); });
+    this.keys.lens = key; return this.soft.map((t) => t.tex);
+  }
   // box: where the filmed picture goes, in pixels from the top left. cut: 1 to show only the people, over the place.
-  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, lit = 1, look = null, title = 0, white = 0, time = 0 }, to = null) {
-    const W = this.canvas.width, H = this.canvas.height;
-    this.run(this.pPlace, this.scene, { frame: this.t.frame, mask: this.masks[0].tex, place: this.t[`place${beat}`], box: [box.x / W, box.y / H, box.w / W, box.h / H], size: [W, H], frameSize, cut, pulse, lit, cover: true });
-    this.run(this.pFilm, to, { scene: this.scene.tex, title: this.t.title, size: [W, H], time: time % 60, on: look ? 1 : 0, white, titleOn: title, ...LOOKS[look || 'clean'] });
+  // fx: the visitor's settings. look: the scene's film look, or null to leave the picture as it was filmed.
+  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, behind = false, border = false, white = 0, time = 0, since = null }, to = null) {
+    const W = this.canvas.width, H = this.canvas.height, m = look ? motion(fx, { time, pulse, beat, since }) : motion(DEFAULTS, { time: 0, pulse: 0, beat: 0 });
+    const back = cut && behind;
+    // The people move a little more than the wall behind them, which gives depth.
+    const z = cut ? (fx.size / 100) * (1 + (m.cam[2] - 1.03) * 0.45) : 1, w = box.w * z, h = box.h * z, x = box.x + (box.w - w) / 2 + (cut ? (fx.x / 100 - m.cam[0] * 1.7) * W : 0), y = box.y + box.h - h + (cut ? (fx.y / 100) * H + (z > 1 ? (h - box.h) * 0.45 : 0) : 0);
+    const [place0, place1] = cut && fx.blur > 2 ? this.lens(fx.blur, W, H) : [this.t.place0, this.t.place1];
+    this.run(this.pPlace, this.scene, {
+      frame: this.t.frame, mask: this.masks[0].tex, place0, place1, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam,
+      pulse: pulse * (fx.swap / 100), swap: lightsAt(beat, pulse, fx.swap / 100), light: fx.light / 100, shadow: fx.shadow / 100, softness: fx.soft / 100, roomLight: fx.roomLight / 100, copies: fx.copies,
+      glow: fx.outline === 'glow' ? 1 : 0, line: fx.outline === 'line' ? 1 : 0, sticker: fx.outline === 'sticker' ? 1 : 0, title: this.t.title, behind: back ? title : 0, glowColour: rgb(fx.outlineColour),
+    });
+    this.run(this.pFilm, to, {
+      scene: this.scene.tex, title: this.t.title, border: this.t.border, size: [W, H], time: time % 60, on: look ? 1 : 0, white: Math.max(white, m.white), titleOn: back ? 0 : title, borderOn: border && look ? 1 : 0,
+      zoom: m.zoom, turn: m.turn, slide: m.slide, smear: m.smear, split: m.split, flip: m.flip, extra: look ? EXTRAS.indexOf(fx.extra) : 0, extraPower: fx.extraPower / 100, ...gradeOf(look || 'clean', fx),
+    });
   }
   // How long a drawing takes, in milliseconds: reading one dot back waits for it to finish.
   timed(fn) { const t = performance.now(); fn(); this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); return performance.now() - t; }

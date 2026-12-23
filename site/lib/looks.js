@@ -13,3 +13,13 @@ export const LOOKS = {
   filtered: look({ sat: 1.08, lift: 0.07, top: 0.97, dark: [0, 0, 0.04], light: [0.04, 0.01, -0.03], edge: 0.3, grain: 0.015 }),
   clean: look({ sat: 1.06, contrast: 1.03 }),
 };
+
+// The scene's film look, or the one picked instead, with the visitor's own changes on top.
+export function gradeOf(look, f) {
+  const a = LOOKS.clean, b = LOOKS[f.look === 'scene' ? look : f.look] || a, k = f.strength / 100, mix = (x, y) => (Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * k) : x + (y - x) * k);
+  const g = Object.fromEntries(Object.keys(a).map((n) => [n, mix(a[n], b[n])])), w = f.warm / 50;
+  g.sat *= 1 + f.colour / 100; g.contrast *= 1 + f.contrast / 100; g.grain *= f.grain / 100; g.edge = Math.min(1.6, g.edge * (f.edge / 100) + Math.max(0, f.edge - 100) / 300);
+  if (f.grain > 100) g.grain += (f.grain - 100) / 2500;
+  g.mid = [g.mid[0] + 0.09 * w, g.mid[1] + 0.015 * w, g.mid[2] - 0.11 * w];
+  return { ...g, bright: f.bright / 100 };
+}

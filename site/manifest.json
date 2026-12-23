@@ -3,8 +3,8 @@
   "short_name": "Groovewarp",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#17211f",
-  "theme_color": "#17211f",
+  "background_color": "#120718",
+  "theme_color": "#120718",
   "icons": [
     {
       "src": "icon.png",

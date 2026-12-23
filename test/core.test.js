@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { TRACKS, LICENCES } from '../site/lib/music.js';
+import { DEFAULTS, PRESETS, tidy, usePreset } from '../site/lib/settings.js';
+import { placeFor, PLACE_NAMES } from '../site/backdrops.js';
 import { SCENES, describeScene, pickScene } from '../site/lib/eras.js';
 import { LOOKS } from '../site/lib/looks.js';
 import { findBeats, RATE } from '../site/lib/beats.js';
@@ -83,4 +87,28 @@ test('cuts keep the length, stay in order and cover the source', () => {
   assert.equal(cuts.reduce((n, c) => n + c.end - c.start, 0), 300);
   cuts.slice(1).forEach((c, i) => assert.ok(c.start >= cuts[i].end));
   assert.equal(cuts.at(-1).end, 1800);
+});
+
+test('every free track names a real scene from its time, a licence and a credit, and its file is there', () => {
+  const credits = readFileSync(new URL('../site/music/CREDITS.md', import.meta.url), 'utf8');
+  assert.ok(TRACKS.length >= 50);
+  for (const t of TRACKS) {
+    const s = SCENES.find((x) => x.id === t.scene);
+    assert.ok(s, `${t.id}: ${t.scene}`); assert.equal(s.decade, Math.floor(t.year / 10) * 10, t.id);
+    assert.ok(LICENCES[t.licence] && t.bpm > 60 && t.bpm < 180, t.id);
+    assert.ok(statSync(new URL(`../site/music/${t.id}.mp3`, import.meta.url)).size > 200_000, t.id);
+    assert.ok(credits.includes(`| ${t.title} | ${t.by} |`), `${t.id} has no credit`);
+  }
+});
+
+test('every scene has a place with all its pictures', () => {
+  const used = new Set(SCENES.map(placeFor));
+  for (const p of PLACE_NAMES) { assert.ok(used.has(p), p); for (const f of ['small', 'wide-0', 'wide-1', 'tall-0', 'tall-1']) assert.ok(existsSync(new URL(`../site/places/${p}-${f}.webp`, import.meta.url)), `${p}-${f}`); }
+});
+
+test('settings survive saving, and wrong ones are put right', () => {
+  assert.deepEqual(tidy(null), { ...DEFAULTS });
+  for (const name of Object.keys(PRESETS)) { const s = usePreset(DEFAULTS, name); assert.deepEqual(tidy(JSON.parse(JSON.stringify(s))), s, name); }
+  const odd = tidy({ size: 9999, look: 'nonsense', outlineColour: 'red', copies: '2', titleText: 'x'.repeat(500) });
+  assert.deepEqual([odd.size, odd.look, odd.outlineColour, odd.copies, odd.titleText.length], [200, 'scene', DEFAULTS.outlineColour, 2, 60]);
 });

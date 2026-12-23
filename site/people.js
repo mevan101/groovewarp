@@ -1,4 +1,5 @@
 // Finds the people in a picture with Google's MediaPipe, on the visitor's device.
+import { dropSpecks } from './lib/plan.js';
 const at = (f) => new URL(`./vendor/people/${f}`, import.meta.url).href;
 const SIDE = 256;
 const canvas = () => Object.assign(document.createElement('canvas'), { width: SIDE, height: SIDE });
@@ -21,6 +22,7 @@ const load = () => (ready ||= (async () => {
       to.save(); to.beginPath(); to.rect(l * SIDE, t * SIDE, (rr - l) * SIDE, (b - t) * SIDE); to.clip();
       to.drawImage(mask, x * SIDE, y * SIDE, w * SIDE, h * SIDE); to.restore();
     }
+    const pic = to.getImageData(0, 0, SIDE, SIDE); if (dropSpecks(pic.data, SIDE, SIDE)) to.putImageData(pic, 0, 0);
     return out;
   };
 })().catch((e) => { ready = null; console.warn(e); throw new Error("Couldn't start the tool that finds people. Choose 'Where I filmed them' instead."); }));

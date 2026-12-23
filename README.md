@@ -5,12 +5,15 @@
 Take your video back to the time of a song. Pick a song, and Groovewarp finds the year it came out and
 the scene it belonged to (disco, punk, golden-age hip-hop and so on), puts the people in your videos in a place from that time, cuts on the beat and makes it look like it was filmed back then.
 
-- Live camera: make a window to another decade with your hands, string light between your fingers, throw sparks, draw in the air, and wear face lines or glasses of the time
-- 231 music styles to pick from, from tango and qawwali to grime and amapiano
-- Moves people to a disco, a diner, a ballroom or one of nine more places, with lights that change on the beat
+- 50 free tracks from the 1920s to today are built in, all public domain, CC0 or free with credit. You can also use your own song
+- 24 places, from a jazz cellar to a festival, each a 3D set built for this site, with lights that change on the beat. Or use your own picture
+- 185 scenes and 231 music styles to pick from, from tango and qawwali to grime and amapiano
+- Controls for people (size, position, copies, neon outline), film look, beat effects, things in the air, frames, cuts and titles, with eight ready-made styles
+- The year can stand behind the people
+- Live camera: a window to another decade, an energy ball, light strings, a finger piano, colour trails, tracking lines, sparks and air drawing, plus five face effects
 - Free, with no account and no watermark
 - Runs inside your browser, so your videos never leave your device
-- Shows a moment of your own video in each period before you make anything
+- Plays a moment of your own video in the scene, with the music, before you make anything
 - Starts as today, then goes back in time on the beat, with the year in lettering of the period
 - No song file? Tap the beat, save it silent, and add the song in TikTok or Instagram
 
@@ -48,14 +51,18 @@ afterwards. Use it only on videos of adults who agreed.
   - `lib/beats.js`: tempo and beat finding
   - `lib/song.js`: release year and genre from MusicBrainz and iTunes
   - `lib/plan.js`: which moments to use, the cuts and where people stand
+  - `lib/settings.js`: every control and ready-made style, in one list
+  - `lib/music.js`, `music/`: the free tracks; `music/CREDITS.md` has their makers and licences
   - `stage.js`: draws every picture on the graphics chip
   - `engine.js`: reads the files and saves the finished video with the browser's own video tools
-  - `backdrops.js`: the twelve places, drawn in code
+  - `backdrops.js`, `places/`: the 24 places, and which scene each one suits
+  - `controls.js`, `player.js`: the sliders and tabs, and the music player
   - `people.js`: finds people with Google's MediaPipe
   - `live.html`, `live.js`: the live camera page
   - `tracker.js`: follows hands and faces with Google's MediaPipe; `lib/hands.js` reads hand signs
-  - `effects.js`: light strings, sparks, air drawing, face lines and glasses
+  - `effects.js`: everything drawn on hands and faces
   - `convert.js`: turns files the browser can't read into ones it can, with ffmpeg
+- `sets/`: the 3D sets and the dancer as Python code for Blender, and how to render them again
 - `colab/groovewarp.ipynb`: the clothing change
 - `docs/research.md`: market, hosting, models, licenses and what to do next
 

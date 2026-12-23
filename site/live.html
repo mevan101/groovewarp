@@ -6,7 +6,7 @@
 <title>Groovewarp Live</title>
 <meta name="description" content="Open a window to another decade with your hands. Free camera effects that follow your hands and face, in your browser.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src blob: mediastream:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
-<meta name="theme-color" content="#140920">
+<meta name="theme-color" content="#120718">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="live.css">
@@ -14,43 +14,65 @@
 <body class="live">
 <header class="bar">
   <a class="brand" href="./">Groovewarp</a>
-  <span>Live camera</span>
+  <nav><a href="./">Make a video</a><a href="live.html" aria-current="page">Live camera</a></nav>
 </header>
-<main class="booth">
-  <div class="screen" id="screen">
-    <canvas id="show" width="720" height="960" role="img" aria-label="Live picture with effects"></canvas>
-    <div class="gate" id="gate">
-      <h1>Open a window to another decade with your hands</h1>
-      <p>Your camera picture stays on this device. Nothing is sent or saved unless you record.</p>
-      <button id="camera" disabled>Start the camera</button>
-      <label class="button quiet">Use a video instead<input type="file" id="file" accept="video/*" disabled></label>
-      <p id="gateNote" role="status"></p>
+<main class="studio">
+  <section class="monitor" aria-label="Camera">
+    <div class="screen" id="screen">
+      <canvas id="show" width="1280" height="800" role="img" aria-label="Live picture with effects"></canvas>
+      <div class="gate" id="gate">
+        <h1>Open a window to another decade with your hands</h1>
+        <p>Your camera picture stays on this device. Nothing is sent, and nothing is saved unless you record.</p>
+        <div class="done"><button id="camera" disabled>Start the camera</button>
+        <label class="button quiet">Use a video instead<input type="file" id="file" accept="video/*" disabled></label></div>
+        <p id="gateNote" role="status"></p>
+      </div>
+      <p class="hint" id="hint" role="status" hidden></p>
+      <p class="rec" id="clock" hidden></p>
     </div>
-    <p class="hint" id="hint" role="status" hidden></p>
-    <p class="rec" id="clock" hidden></p>
-  </div>
-  <div class="deck">
-    <div role="radiogroup" aria-label="What your hands do" class="scenes" id="modes"></div>
-    <div class="pair">
-      <label>Scene<select id="era"></select></label>
-      <label>Face<select id="face"><option value="none">Nothing</option><option value="glasses">Glasses of the time</option><option value="mesh">Face lines</option></select></label>
+    <div id="modes" class="cards modes" role="radiogroup" aria-label="What your hands do"></div>
+  </section>
+
+  <section class="panel" aria-label="Controls">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="pages">
+      <div class="page" id="page-hands" data-tab="Hands">
+        <div class="rows" data-group="hands"></div>
+        <details class="more" open><summary>Hand signs</summary>
+          <dl id="signs">
+            <dt>Peace</dt><dd>Hold it to jump to the next decade.</dd>
+            <dt>Thumb up</dt><dd>Hold it to start or stop recording.</dd>
+            <dt>Fist</dt><dd>Gathers sparks. Open your hand to throw them. In Draw, it wipes your drawing.</dd>
+          </dl>
+        </details>
+      </div>
+      <div class="page" id="page-face" data-tab="Face" hidden><div class="rows" data-group="face"></div></div>
+      <div class="page" id="page-place" data-tab="Place" hidden>
+        <div class="rows"><label>Scene<select id="era"></select></label></div>
+        <div class="places" id="places" role="radiogroup" aria-label="Place"></div>
+        <div class="rows" data-group="room"></div>
+        <h2>You</h2>
+        <div class="rows" data-group="people"></div>
+      </div>
+      <div class="page" id="page-look" data-tab="Look" hidden>
+        <div class="presets" id="presets"></div>
+        <div class="rows" data-group="extra"></div>
+        <div class="rows" data-group="film"></div>
+      </div>
+      <div class="page" id="page-music" data-tab="Music" hidden>
+        <div class="rows"><label>Free music<select id="track"><option value="">No music</option></select></label></div>
+        <label class="drop flat"><input type="file" id="song" accept="audio/*,video/*"><b>Add your own song</b><span>An audio file you have the right to use</span></label>
+        <p id="songNote" class="note" role="status"></p>
+      </div>
     </div>
-    <div class="pair">
-      <label class="button quiet pick">Add a song<input type="file" id="song" accept="audio/*,video/*"></label>
+    <div class="go">
       <button id="record" disabled>Record</button>
+      <button type="button" class="quiet" id="photo" disabled>Photo</button>
+      <button type="button" class="quiet" id="flip" hidden>Flip</button>
     </div>
-    <p id="songNote" class="note" role="status"></p>
-    <details class="more"><summary>What each hand sign does</summary>
-      <dl id="signs">
-        <dt>Peace</dt><dd>Hold it to jump to the next decade.</dd>
-        <dt>Thumb up</dt><dd>Hold it to start or stop recording.</dd>
-        <dt>Open mouth</dt><dd>Sends music notes flying.</dd>
-        <dt>Fist</dt><dd>Gathers sparks, then open your hand to throw them. Wipes your drawing in Draw.</dd>
-      </dl>
-    </details>
-    <section id="done" hidden><video id="take" controls playsinline loop></video><div class="done"><a id="save" class="button">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button></div></section>
-  </div>
+  </section>
 </main>
+<dialog id="done" aria-label="Your recording"><video id="take" controls playsinline loop></video><p id="credit" class="note" hidden></p><div class="done"><a id="save" class="button">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button><button type="button" class="quiet" id="again">Back to the camera</button></div></dialog>
 <script type="module" src="live.js"></script>
 </body>
 </html>
