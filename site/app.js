@@ -280,3 +280,6 @@ $('copy').onclick = async () => {
 for (const id of ['where', 'shape', 'titleKind']) $(id).onchange = showPreview;
 for (const id of ['place', 'changeHair', 'changeSetting']) $(id).oninput = describe;
 for (const id of ['seconds', 'cut', 'orig', 'bpm', 'sound']) $(id).oninput = refresh;
+
+// Something may have been typed before this file had loaded.
+pickStyle(true);

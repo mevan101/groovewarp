@@ -185,3 +185,6 @@ function toggleRecord() {
   r.start(500); $('clock').textContent = '0:00'; $('clock').hidden = false; $('record').textContent = 'Stop recording'; $('record').classList.add('on');
 }
 $('record').onclick = toggleRecord;
+
+// Until this file has loaded, a tap would be lost.
+$('camera').disabled = $('file').disabled = false;
