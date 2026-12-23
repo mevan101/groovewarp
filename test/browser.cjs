@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const dir = process.env.SHOTS || mkdtempSync(join(require('node:os').tmpdir(), 'groovewarp-'));
 const at = (f) => join(dir, f);
 const ff = (...a) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...a]);
-const PORT = '4199', URL_ = `http://localhost:${PORT}/`;
+const PORT = process.env.PORT || '4199', URL_ = `http://localhost:${PORT}/`;
 
 ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=6', '-f', 'lavfi', '-i', 'sine=300:d=6', '-pix_fmt', 'yuv420p', '-shortest', at('a.mp4'));
 ff('-f', 'lavfi', '-i', 'mandelbrot=s=360x640:r=30', '-t', '4', '-pix_fmt', 'yuv420p', at('b.mp4'));
@@ -39,6 +39,12 @@ writeFileSync(at('bad.mp4'), 'not a video');
   const monitor = (page) => page.waitForFunction(() => document.querySelector('#videoDrop.ready') && !document.querySelector('.wait'), null, { timeout: 40_000 });
   // The average colour of a patch of the preview, by its middle and width.
   const shown = (page, x, y, s) => page.evaluate(([x, y, s]) => { const i = document.querySelector('#preview'), c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(i, i.width * (x - s / 2), i.height * (y - s / 2), i.width * s, i.height * s, 0, 0, 8, 8); const d = c.getImageData(0, 0, 8, 8).data; return [0, 1, 2].map((k) => d.filter((_, n) => n % 4 === k).reduce((a, v) => a + v) / 64); }, [x, y, s]);
+  // The preview as 16 by 16 patches, once it has held still for over a second (and has changed from `before`).
+  const settled = async (page, before) => {
+    const get = () => page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(document.querySelector('#preview'), 0, 0, 16, 16); return [...c.getImageData(0, 0, 16, 16).data].filter((_, k) => k % 4 < 3); });
+    for (let last = null, same = 0, n = 0; n < 60; n++) { const p = await get(); same = last && String(p) === String(last) && String(p) !== String(before) ? same + 1 : 0; if (same === 4) return p; last = p; await page.waitForTimeout(300); }
+    throw new Error('The preview never settled on a new picture.');
+  };
   const done = async (page, name) => {
     await page.click('#make');
     await page.waitForFunction(() => document.querySelector('#result').open || document.querySelector('#status.bad'), null, { timeout: 100_000 });
@@ -51,17 +57,17 @@ writeFileSync(at('bad.mp4'), 'not a video');
   };
   const tests = {
     async 'two clips and a song, found by name'() {
-      const [page, seen] = await open(); await source(page, 'file');
+      const [page, seen] = await open({ reducedMotion: 'reduce' }); // a preview that holds still, so only the look can change it
+      await source(page, 'file');
       await page.fill('#title', 'Le Freak'); await page.fill('#artist', 'Chic'); await page.click('#lookup button');
       await page.waitForFunction(() => /1978/.test(document.querySelector('#found').textContent), null, { timeout: 20_000 });
       assert.equal(await page.inputValue('[name=scene]:checked'), 'disco-70s');
       await page.setInputFiles('#video', [at('a.mp4'), at('b.mp4')]); await page.setInputFiles('#song', at('song.mp3'));
       await page.waitForFunction(() => document.querySelectorAll('.ready').length === 2, null, { timeout: 40_000 });
       await monitor(page);
-      const then = await shown(page, 0.5, 0.5, 0.5); await page.click('#today'); await page.waitForTimeout(300);
-      const now = await shown(page, 0.5, 0.5, 0.5); await page.click('#today'); await page.waitForTimeout(300);
-      const again = await shown(page, 0.5, 0.5, 0.5), far = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
-      assert.ok(far(then, now) > 8 && far(then, again) < 6, `the look changes the preview: ${then} | ${now} | ${again}`);
+      const then = await settled(page); await page.click('#today'); const now = await settled(page, then); await page.click('#today'); const again = await settled(page, now);
+      const far = (a, b) => a.reduce((n, v, k) => n + Math.abs(v - b[k]), 0) / a.length;
+      assert.ok(far(then, now) > 8 && far(then, again) < 2, `the look changes the preview by ${far(then, now)}, and comes back within ${far(then, again)}`);
       assert.match(await page.textContent('#previewNote'), /keeps its own background/); // a colour pattern with nobody in it
       await page.locator('#previewWrap').screenshot({ path: at('preview.png') });
       await shape(page, 'tall'); await slide(page, '#seconds', 4);

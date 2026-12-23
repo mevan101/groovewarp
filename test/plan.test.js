@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, tallness, titleSpot, dropSpecks, towardsPeople, whereabouts } from '../site/lib/plan.js';
+import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, tallness, titleSpot, dropSpecks, closeUp, towardsPeople, whereabouts } from '../site/lib/plan.js';
 import { click, dir, ff, pcm } from './helpers.js';
 
 const base = { durations: [14], seconds: 8, beatsPerCut: 4, reveal: false };
@@ -77,4 +77,13 @@ test('a lamp that was taken for a person goes, people stay', () => {
   assert.equal(dropSpecks(m, w, h), 1);
   assert.deepEqual([[10, 10], [33, 20], [52, 3]].map(([x, y]) => m[(y * w + x) * 4 + 3]), [255, 255, 0]);
   assert.equal(dropSpecks(m, w, h), 0);
+});
+
+test('a closer look goes around everyone, and only when they are small', () => {
+  const m = new Uint8Array(100 * 100), box = (x, y, a, b) => { for (let j = y; j < y + b; j++) m.fill(255, j * 100 + x, j * 100 + x + a); };
+  assert.equal(closeUp(m, 100), null);
+  box(20, 40, 10, 40); box(50, 40, 10, 40);
+  const [x, y, w, h] = closeUp(m, 100);
+  assert.ok(x < 0.2 && y < 0.4 && x + w > 0.6 && y + h > 0.8 && w < 0.7);
+  m.fill(255); assert.equal(closeUp(m, 100), null);
 });

@@ -71,7 +71,7 @@ export async function scout(clip, moments) {
     let mask = readMask(await findPeople(got.canvas));
     // Nobody close: look again part by part, and remember which parts had someone.
     if (tallness(mask, MASK_SIZE) < 0.6) for (const part of partsOf(got.canvas.width, got.canvas.height)) {
-      const more = readMask(await findPeople(got.canvas, [part])); let fresh = 0;
+      const more = readMask(await findPeople(got.canvas, [part], false)); let fresh = 0;
       for (let k = 0; k < n; k++) if (more[k] > 127 && mask[k] <= 127) fresh++;
       if (fresh > 0.006 * n) { useful.set(String(part), { part, gain: (useful.get(String(part))?.gain || 0) + fresh }); mask = mask.map((v, k) => Math.max(v, more[k])); }
     }

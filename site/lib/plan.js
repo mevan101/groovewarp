@@ -113,6 +113,16 @@ export function dropSpecks(rgba, w, h) {
   return gone.filter(Boolean).length;
 }
 
+// The part of a picture to look at again more closely: everyone who was found, with some room around them.
+// Nothing if nobody was, or if they already fill most of the picture.
+export function closeUp(mask, side) {
+  let x0 = side, x1 = -1, y0 = side, y1 = -1;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) if (mask[y * side + x] > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) return null;
+  const more = 0.14 * Math.max(x1 - x0, y1 - y0) + 4, a = Math.max(0, x0 - more) / side, b = Math.max(0, y0 - more) / side, c = Math.min(side, x1 + 1 + more) / side, d = Math.min(side, y1 + 1 + more) / side;
+  return (c - a) * (d - b) > 0.7 ? null : [a, b, c - a, d - b];
+}
+
 // Where the people are in a set of masks, as parts of the picture, or null if there is nobody.
 export function whereabouts(mask, [w, h]) {
   let x0 = w, x1 = -1, y0 = h, y1 = -1, count = 0;

@@ -26,10 +26,10 @@ float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(textu
 float person(vec2 q) {
   float m = soft(q, 0.);
   if (m < 0.03 || m > 0.97) return m;
-  vec3 me = pic(q, 0.); vec2 px = 1.3 / vec2(textureSize(mask, 0)); float sum = 0., all = 0.;
-  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+  vec3 me = pic(q, 0.); vec2 px = 1.7 / vec2(textureSize(mask, 0)); float sum = 0., all = 0.;
+  for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
     vec2 d = vec2(x, y); vec3 c = pic(q + d * px, 1.) - me;
-    float w = exp(-dot(c, c) * 45. - dot(d, d) * 0.16); sum += w * soft(q + d * px, 0.); all += w;
+    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.1); sum += w * soft(q + d * px, 0.); all += w;
   }
   return sum / all;
 }
