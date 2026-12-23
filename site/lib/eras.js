@@ -2,6 +2,8 @@
 // "Everyday" scenes have no genre: they catch songs whose style has no scene in that decade.
 // `match` is tested against genre names and tags from the song lookup.
 // `look` picks the film treatment in looks.js.
+import { MORE } from './more-scenes.js';
+
 export const SCENES = [
   s('jazz-20s', 1920, 'Jazz Age', /jazz|charleston|blues|ragtime/i, 'silent',
     'drop-waist beaded dresses, cloche hats, long bead strands, T-strap heels, three-piece wool suits, stiff collars, spats, flat caps',
@@ -18,7 +20,7 @@ export const SCENES = [
   s('beat-60s', 1960, 'Mod and beat', /rock|pop|beat|british|mod/i, 'sixties',
     'A-line mini dresses, geometric prints, go-go boots, slim-cut suits with narrow lapels, skinny ties, turtlenecks, Chelsea boots',
     'bouffants, sharp geometric bobs, mop-top fringes', 'a basement club with a low stage and checkerboard floor', 'a packed crowd doing the Twist'),
-  s('soul-60s', 1960, 'Soul and Motown', /soul|motown|r&b|gospel|funk/i, 'sixties',
+  s('soul-60s', 1960, 'Soul and Motown', /soul|motown|r&b|funk/i, 'sixties',
     'matching sheath dresses, satin gloves, kitten heels, sharkskin suits, pocket squares, slim ties, polished cap-toe shoes',
     'sculpted bouffants, early natural Afros, close neat cuts', 'a theatre stage with a shimmering curtain and a single spotlight', 'a dressed-up audience clapping on the backbeat'),
   s('hippie-60s', 1967, 'Psychedelic and folk', /psychedel|folk|singer|rock/i, 'sixties',
@@ -27,7 +29,7 @@ export const SCENES = [
   s('country-60s', 1960, 'Country', /country|bluegrass|americana/i, 'sixties',
     'full-skirted gingham dresses, embroidered western suits, bolo ties, pearl-snap shirts, pressed slacks, cowboy boots, felt western hats',
     'high teased bouffants, neat pomaded side parts', 'a barn dance stage with hay bales and a painted backdrop', 'a seated audience tapping their boots'),
-  s('disco-70s', 1970, 'Disco', /disco|dance|funk|soul|r&b|pop/i, 'seventies',
+  s('disco-70s', 1970, 'Disco', /disco|dance|soul|r&b|pop/i, 'seventies',
     'wrap dresses, satin halter tops with wide trousers, wide-lapel polyester suits, open-collar print shirts, flared trousers, platform shoes, gold chains',
     'feathered layers, big natural Afros, blow-dried waves, sideburns', 'a nightclub with a mirror ball and a light-up dance floor', 'a dance floor doing the Hustle'),
   s('rock-70s', 1970, 'Classic rock', /rock|metal|blues|singer/i, 'seventies',
@@ -210,7 +212,7 @@ export const SCENES = [
   s('country-20s', 2020, 'Country and indie folk', /country|folk|americana|bluegrass|singer|indie/i, 'clean',
     'flared jeans, western shirts, prairie dresses, suede jackets, cowboy boots, trucker caps, knitted cardigans',
     'loose waves, moustaches, shaggy cuts', 'an open field at golden hour with a small stage', 'friends singing by a fire'),
-  s('everyday-20s', 1920, 'Everyday', null, 'silent',
+  s('everyday-1920s', 1920, 'Everyday', null, 'silent',
     'drop-waist cotton dresses, wool suits, waistcoats, flat caps, cloche hats, lace-up shoes',
     'short waved bobs, neat side parts', 'a town street with early motor cars', 'passers-by in the same fashions'),
   s('everyday-30s', 1930, 'Everyday', null, 'silent',
@@ -243,6 +245,7 @@ export const SCENES = [
   s('everyday-20s', 2020, 'Everyday', null, 'clean',
     'relaxed jeans, plain sweatshirts, overshirts, matching lounge sets, white trainers',
     'middle parts, natural curls', 'a leafy city park', 'passers-by in the same fashions'),
+  ...MORE.map((x) => s(...x)),
 ];
 
 function s(id, year, label, match, look, wardrobe, hair, setting, crowd) {
@@ -268,7 +271,11 @@ export function pickScene(year, genres = []) {
     });
     return hit ? total : 0;
   };
-  return pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+  const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+  if (best.match) return best;
+  // Nothing in that decade: use the same style from the years around it, if it's close enough to look right.
+  const near = SCENES.filter((x) => x.match && Math.abs(x.year + 5 - year) <= 17 && x.match.source.split('|').some((a) => !broad.test(a) && genres.some((g) => new RegExp(a, 'i').test(g))));
+  return near.sort((a, b) => Math.abs(a.year + 5 - year) - Math.abs(b.year + 5 - year))[0] || best;
 }
 
 // The open model in the Colab notebook wants a picture described, not an instruction.

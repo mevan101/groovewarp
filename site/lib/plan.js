@@ -107,6 +107,26 @@ export function whereabouts(mask, [w, h]) {
   return { x0: x0 / w, x1: (x1 + 1) / w, y0: y0 / h, y1: (y1 + 1) / h };
 }
 
+// How tall the people are, as a part of the picture. Very small ones are too rough to cut out.
+export const TOO_SMALL = 0.3;
+export function tallness(mask, [w, h]) {
+  const cols = new Uint32Array(w); for (let i = 0; i < mask.length; i++) if (mask[i] > 127) cols[i % w]++;
+  return cols.reduce((a, b) => Math.max(a, b), 0) / h;
+}
+
+// Moves shots with nobody in them to the nearest moment that has someone. `seen` lists {t, area} looks at the clip.
+export function towardsPeople(cuts, seconds, seen) {
+  const most = Math.max(0, ...seen.map((s) => s.area)), good = seen.filter((s) => s.area > 0.3 * most), end = Math.floor(seconds * FPS);
+  if (!good.length || good.length === seen.length) return cuts;
+  const near = (list, t) => list.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+  return cuts.map((c) => {
+    const n = c.end - c.start, mid = (c.start + c.end) / 2 / FPS;
+    if (good.includes(near(seen, mid))) return c;
+    const start = Math.round(Math.max(0, Math.min(end - n, near(good, mid).t * FPS - n / 2)));
+    return { start, end: start + n };
+  });
+}
+
 // Stands the people on the floor of the new place, as big as fits without cutting anyone off.
 export function standIn([W, H], [w, h], box) {
   const fit = Math.min(W / w, H / h), cover = Math.max(W / w, H / h);

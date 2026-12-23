@@ -20,12 +20,15 @@
     <p class="brand">Groovewarp</p>
     <h1>Step into the year of your song</h1>
     <p class="promise">Free, no watermark, and your videos stay on this device.</p>
+    <a class="button livelink" href="live.html">Try the live camera</a>
     <form id="lookup" class="lookup">
       <label>Song title<input id="title" autocomplete="off" required></label>
       <label>Artist<input id="artist" autocomplete="off"></label>
       <button class="quiet">Find its year</button>
       <p id="found" role="status"></p>
     </form>
+    <label class="style">Or pick a music style<input id="style" list="styles" placeholder="Type tango, grime, bhangra" autocomplete="off"><datalist id="styles"></datalist></label>
+    <p id="styleNote" role="status"></p>
     <div class="dial">
       <output id="yearOut" for="year"></output>
       <input type="range" id="year" min="1920" max="2026" value="1977" aria-label="Year">

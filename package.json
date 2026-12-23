@@ -21,6 +21,8 @@
     "@fontsource/shrikhand": "^5.0.0",
     "@fontsource/vt323": "^5.0.0",
     "@mediabunny/aac-encoder": "1.66.8",
+    "@mediapipe/face_mesh": "0.4.1633559619",
+    "@mediapipe/hands": "0.4.1675469240",
     "mediabunny": "1.66.8"
   },
   "devDependencies": {

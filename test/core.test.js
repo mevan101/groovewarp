@@ -5,6 +5,7 @@ import { SCENES, describeScene, pickScene } from '../site/lib/eras.js';
 import { LOOKS } from '../site/lib/looks.js';
 import { findBeats, RATE } from '../site/lib/beats.js';
 import { planCuts, planShots } from '../site/lib/plan.js';
+import { STYLES } from '../site/lib/more-scenes.js';
 import { lookupSong } from '../site/lib/song.js';
 import { dir, ff, click, pcm } from './helpers.js';
 
@@ -19,8 +20,17 @@ test('every scene has a valid look and a full description', () => {
 test('songs land in the right scene', () => {
   for (const [y, g, id] of [[1977, ['disco', 'pop'], 'disco-70s'], [1977, ['punk'], 'punk-70s'], [1965, ['soul', 'motown'], 'soul-60s'], [1991, ['grunge', 'rock'], 'grunge-90s'],
     [1994, ['Hip-Hop/Rap'], 'hiphop-90s'], [1986, ['Metal'], 'metal-80s'], [2004, ['pop punk', 'emo'], 'emo-00s'], [1973, ['reggae'], 'reggae-70s'], [1973, ['Country'], 'country-70s'], [1964, ['Rock'], 'beat-60s'], [1978, ['Hindi', 'Bollywood'], 'bollywood-70s'], [2012, ['K-Pop', 'Pop'], 'kpop-10s'], [1984, ['J-Pop'], 'citypop-80s'], [1996, ['Pop'], 'pop-90s'],
-    [2009, ['Country'], 'country-00s'], [2017, ['Pop Latino'], 'latin-10s'], [1977, ['punk', 'rock', 'new wave', 'art punk', 'progressive rock', 'glam rock', 'art rock'], 'punk-70s'], [1973, ['Rock', 'Worldwide', 'persian'], 'persian-70s'], [1985, ['Polka'], 'everyday-80s'], [2021, [], 'everyday-20s'], [1912, ['Jazz'], 'jazz-20s'], [2024, ['Pop'], 'modern-20s']])
+    [2009, ['Country'], 'country-00s'], [2017, ['Pop Latino'], 'latin-10s'], [1977, ['punk', 'rock', 'new wave', 'art punk', 'progressive rock', 'glam rock', 'art rock'], 'punk-70s'], [1973, ['Rock', 'Worldwide', 'persian'], 'persian-70s'], [1985, ['Polka'], 'everyday-80s'], [1952, ['tango'], 'everyday-50s'], [1992, ['drum and bass'], 'jungle-90s'], [1991, ['zouk'], 'zouk-80s'], [2022, ['Amapiano'], 'amapiano-20s'], [1957, ['Doo Wop'], 'doowop-50s'], [1975, ['Funk', 'soul'], 'funk-70s'], [2021, [], 'everyday-20s'], [1912, ['Jazz'], 'jazz-20s'], [2024, ['Pop'], 'modern-20s']])
     assert.equal(pickScene(y, g).id, id, `${y} ${g}`);
+});
+
+test('every listed style opens on its own scene, in the right decade and a fitting place', () => {
+  assert.equal(new Set(SCENES.map((s) => s.id)).size, SCENES.length);
+  assert.equal(new Set(STYLES.map((s) => s.name)).size, STYLES.length);
+  for (const { name, year, id } of STYLES) {
+    const s = SCENES.find((x) => x.id === id); assert.ok(s, `${name}: ${id}`);
+    assert.equal(s.decade, Math.floor(year / 10) * 10, name);
+  }
 });
 
 test('several clips all appear and never run past their end', () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, titleLow, whereabouts } from '../site/lib/plan.js';
+import { fitBox, fitSize, makePlan, momentAt, pickReveal, standIn, tallness, titleLow, towardsPeople, whereabouts } from '../site/lib/plan.js';
 import { click, dir, ff, pcm } from './helpers.js';
 
 const base = { durations: [14], seconds: 8, beatsPerCut: 4, reveal: false };
@@ -52,6 +52,13 @@ test('people keep their size in the same shape and fill a new one', () => {
   assert.deepEqual(whereabouts(m, [10, 10]), { x0: 0.4, x1: 0.6, y0: 0.4, y1: 0.6 });
   assert.equal(titleLow([1280, 720], [1280, 720], { ...box, y0: 0.05 }), true);
   assert.equal(titleLow([1280, 720], [1280, 720], null), false);
+});
+
+test('shots move to moments with people in them', () => {
+  const seen = [[1, 0], [3, 900], [5, 1000], [7, 0], [9, 0]].map(([t, area]) => ({ t, area })), cuts = [{ start: 0, end: 60 }, { start: 120, end: 180 }, { start: 240, end: 300 }];
+  assert.deepEqual(towardsPeople(cuts, 10, seen), [{ start: 60, end: 120 }, { start: 120, end: 180 }, { start: 120, end: 180 }]);
+  assert.equal(towardsPeople(cuts, 10, seen.map((s) => ({ ...s, area: 0 }))), cuts, 'nobody anywhere');
+  const m = new Uint8Array(100); m[44] = m[54] = 255; assert.equal(tallness(m, [10, 10]), 0.2);
 });
 
 test('pictures that keep their background are never cropped', () => {

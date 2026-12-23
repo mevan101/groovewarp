@@ -2,8 +2,8 @@
 // tools do the reading and saving, so it's quick even on a phone.
 import { ALL_FORMATS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSink, CanvasSource, Input, Mp4OutputFormat, Output, canEncodeAudio, canEncodeVideo } from './vendor/mediabunny/mediabunny.js';
 import { Stage } from './stage.js';
-import { findPeople, readMask, MASK_SIZE } from './people.js';
-import { FPS, SHAPES, fitSize, makePlan, momentAt, standIn, titleLow, whereabouts, fitBox } from './lib/plan.js';
+import { findPeople, partsOf, readMask, MASK_SIZE } from './people.js';
+import { FPS, SHAPES, fitSize, makePlan, momentAt, standIn, titleLow, whereabouts, fitBox, TOO_SMALL, tallness, towardsPeople } from './lib/plan.js';
 
 const RATE = 48000;
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -61,17 +61,26 @@ const sinkFor = (clip) => { const [width, height] = fitSize(clip.size); return n
 
 // Where people are over a few moments of a clip, and the best of those moments.
 export async function scout(clip, moments) {
-  const sink = sinkFor(clip), n = MASK_SIZE[0] * MASK_SIZE[1];
-  const all = new Uint8Array(n * moments.length); let best = null, i = 0;
+  const sink = sinkFor(clip), n = MASK_SIZE[0] * MASK_SIZE[1], seen = [], masks = [], useful = new Map();
+  const areaOf = (m) => { let a = 0; for (const v of m) if (v > 127) a++; return a; };
+  let best = null, tall = 0;
   for (const t of moments) {
     const got = await sink.getCanvas(clip.start + t);
     if (!got) continue;
-    const mask = readMask(await findPeople(got.canvas)), box = whereabouts(mask, MASK_SIZE);
-    let area = 0; for (const v of mask) if (v > 127) area++;
-    if (box && (!best || area > best.area)) best = { t, area, box };
-    all.set(mask, n * i++);
+    let mask = readMask(await findPeople(got.canvas));
+    // Nobody close: look again part by part, and remember which parts had someone.
+    if (tallness(mask, MASK_SIZE) < 0.6) for (const part of partsOf(got.canvas.width, got.canvas.height)) {
+      const more = readMask(await findPeople(got.canvas, [part])); let fresh = 0;
+      for (let k = 0; k < n; k++) if (more[k] > 127 && mask[k] <= 127) fresh++;
+      if (fresh > 0.006 * n) { useful.set(String(part), { part, gain: (useful.get(String(part))?.gain || 0) + fresh }); mask = mask.map((v, k) => Math.max(v, more[k])); }
+    }
+    const box = whereabouts(mask, MASK_SIZE), high = tallness(mask, MASK_SIZE), area = high < TOO_SMALL ? 0 : areaOf(mask);
+    tall = Math.max(tall, high); seen.push({ t, area }); masks.push(mask);
+    if (box && area && (!best || area > best.area)) best = { t, area, box };
   }
-  return { box: i ? whereabouts(all.subarray(0, n * i), MASK_SIZE) : null, best };
+  if (tall < TOO_SMALL) return { box: null, best: null, seen, parts: [] };
+  const all = new Uint8Array(n * masks.length); masks.forEach((m, i) => all.set(m, n * i));
+  return { box: whereabouts(all, MASK_SIZE), best, seen, parts: [...useful.values()].sort((a, b) => b.gain - a.gain).slice(0, 4).map((x) => x.part) };
 }
 
 // Everything a single picture needs: shared by the preview and the finished video.
@@ -94,7 +103,7 @@ export class Preview {
     if (run !== this.run) return null;
     if (!got) throw new Error("Couldn't show a picture from that video.");
     this.stage.picture(got.canvas);
-    if (found?.best) this.stage.people(await findPeople(got.canvas), false);
+    if (found?.best) this.stage.people(await findPeople(got.canvas, found.parts), false);
     Object.assign(this, { ready: true, clip, frameSize: [got.canvas.width, got.canvas.height], box: found?.best?.box || null, error });
     return this;
   }
@@ -125,12 +134,18 @@ export async function render({ clips, song, bpm, silent, scene, place, shape, se
   check();
   const size = SHAPES[shape] || fitSize(clips[0].size), frames = Math.round(plan.duration * FPS);
 
-  const boxes = [];
+  const boxes = [], parts = [];
   if (place) for (const [i, clip] of clips.entries()) {
     onStatus('Finding the people', 0.01 + (0.05 * i) / clips.length);
+    // Look through the whole clip first, so no shot lands on an empty moment.
+    if (clip.duration > 3) {
+      const look = await scout(clip, Array.from({ length: 6 }, (_, k) => ((k + 0.5) / 6) * clip.duration)); check();
+      if (!look.box) { boxes.push(null); parts.push([]); continue; }
+      plan.shots[i] = towardsPeople(plan.shots[i], clip.duration, look.seen);
+    }
     const cuts = plan.shots[i], len = cuts.reduce((n, c) => n + c.end - c.start, 0), times = [];
-    for (let k = 0; k < 6; k++) { let at = ((k + 0.5) / 6) * len; for (const c of cuts) { if (at < c.end - c.start) { times.push((c.start + at) / FPS); break; } at -= c.end - c.start; } }
-    boxes.push((await scout(clip, times)).box); check();
+    for (let k = 0; k < 4; k++) { let at = ((k + 0.5) / 4) * len; for (const c of cuts) { if (at < c.end - c.start) { times.push((c.start + at) / FPS); break; } at -= c.end - c.start; } }
+    const found = await scout(clip, times); boxes.push(found.box); parts.push(found.parts); check();
   }
 
   const stage = new Stage(canvas()); stage.size(...size);
@@ -163,10 +178,10 @@ export async function render({ clips, song, bpm, silent, scene, place, shape, se
           // Clips filmed at fewer pictures a second repeat them, and there's no need to work those out twice.
           if (got && got.timestamp !== last) {
             stage.picture(got.canvas);
-            if (place && boxes[i] && moment.old) stage.people(await findPeople(got.canvas), stage.shot === cut);
+            if (place && boxes[i] && moment.old) stage.people(await findPeople(got.canvas, parts[i]), stage.shot === cut);
             if (moment.old) stage.shot = cut;
             last = got.timestamp;
-          } else if (place && boxes[i] && moment.old && stage.shot !== cut && got) { stage.people(await findPeople(got.canvas), false); stage.shot = cut; }
+          } else if (place && boxes[i] && moment.old && stage.shot !== cut && got) { stage.people(await findPeople(got.canvas, parts[i]), false); stage.shot = cut; }
           const title = caption && moment.title > 0 ? { key: `${caption.key}${lows[i]}`, canvas: caption.draw(...size, lows[i]) } : null;
           paint(stage, { size, frameSize, box: boxes[i], place, scene, moment, title, time });
           pen.drawImage(stage.canvas, 0, 0);

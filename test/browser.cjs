@@ -60,7 +60,8 @@ writeFileSync(at('bad.mp4'), 'not a video');
       const then = await shown(page, 0.5, 0.5, 0.5); await page.click('#today'); await page.waitForTimeout(300);
       const now = await shown(page, 0.5, 0.5, 0.5); await page.click('#today'); await page.waitForTimeout(300);
       const again = await shown(page, 0.5, 0.5, 0.5), far = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
-      assert.ok(far(then, now) > 30 && far(then, again) < 25, `the look changes the preview: ${then} | ${now} | ${again}`);
+      assert.ok(far(then, now) > 8 && far(then, again) < 6, `the look changes the preview: ${then} | ${now} | ${again}`);
+      assert.match(await page.textContent('#previewNote'), /keeps its own background/); // a colour pattern with nobody in it
       await page.locator('#previewWrap').screenshot({ path: at('preview.png') });
       await page.selectOption('#shape', 'tall'); await page.fill('#seconds', '4');
       const r = await done(page, 'song.mp4');
@@ -121,8 +122,43 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.ok(await page.isHidden('#result') && await page.isHidden('#stop'));
     },
   };
+  Object.assign(tests, {
+    async 'a style picked by name opens its scene'() {
+      const [page] = await open();
+      for (const [typed, year, scene] of [['Tango', '1928', 'Tango'], ['bhang', '2003', '2000s Bollywood and bhangra'], ['axe', '1995', 'Pagode, axé and mangue']]) {
+        await page.fill('#style', typed); await page.press('#style', 'Tab');
+        assert.equal(await page.inputValue('#year'), year);
+        const on = page.locator('#scenes label:has(:checked)');
+        assert.equal(await on.textContent(), scene); assert.ok(await on.isVisible());
+      }
+      await page.fill('#style', 'zzz'); await page.press('#style', 'Tab');
+      assert.match(await page.textContent('#styleNote'), /isn't in the list/);
+      const some = await page.locator('#scenes label:visible').count(); await page.click('#scenes button');
+      assert.ok(await page.locator('#scenes label:visible').count() > some);
+    },
+    async 'live page follows a face, takes a song and records'() {
+      const [page] = await open();
+      await page.goto(`${URL_}live.html`);
+      await page.setInputFiles('#file', at('person.mp4'));
+      await page.waitForFunction(() => document.querySelector('#gate').hidden || document.querySelector('#gateNote.bad'), null, { timeout: 45_000 });
+      assert.ok(await page.isHidden('#gate'), await page.textContent('#gateNote'));
+      await page.selectOption('#face', 'mesh');
+      for (const m of ['strings', 'sparks', 'draw', 'window']) { await page.check(`[value=${m}]`, { force: true }); await page.waitForTimeout(700); }
+      await page.setInputFiles('#song', at('song.mp3'));
+      await page.waitForFunction(() => /beats per minute/.test(document.querySelector('#songNote').textContent), null, { timeout: 30_000 });
+      await page.click('#record'); await page.waitForTimeout(2500); await page.click('#record');
+      await page.waitForSelector('#done:not([hidden])');
+      const [d] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+      assert.match(d.suggestedFilename(), /^groovewarp-live\.(mp4|webm)$/);
+      await d.saveAs(at('live.out'));
+      const kinds = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', at('live.out')]).toString();
+      assert.ok(/video/.test(kinds) && /audio/.test(kinds), kinds);
+    },
+  });
+  // ONLY="live|style" runs some of them.
+  const only = new RegExp(process.env.ONLY || '.');
   let failed = 0;
-  await Promise.all(Object.entries(tests).map(async ([name, t]) => {
+  await Promise.all(Object.entries(tests).filter(([n]) => only.test(n)).map(async ([name, t]) => {
     const began = Date.now();
     try { await t(); console.log(`ok  ${name} (${Math.round((Date.now() - began) / 1000)} s)`); }
     catch (e) { failed++; console.log(`not ok  ${name}\n${e.message}`); }

@@ -1,4 +1,5 @@
 import { SCENES, pickScene, describeScene } from './lib/eras.js';
+import { STYLES } from './lib/more-scenes.js';
 import { lookupSong } from './lib/song.js';
 import { MAX_CLIPS } from './lib/plan.js';
 import { open, close, hear, render, cancel, missing, Preview } from './engine.js';
@@ -39,7 +40,7 @@ async function showPreview() {
   if (scene !== state.scene || !monitor?.ready) return;
   monitor.show({ scene, place, shape: $('shape').value, caption, today, bpm: Number($('bpm').value) || 100 });
   $('preview').setAttribute('aria-label', today ? 'A moment from your video as it is today' : `A moment from your video as it would look in ${year}`);
-  say($('previewNote'), !place ? '' : monitor.error ? monitor.error.message : monitor.box ? '' : "Couldn't find anyone in this video, so it keeps its own background.", !!monitor.error);
+  say($('previewNote'), !place ? '' : monitor.error ? monitor.error.message : monitor.box ? '' : "Nobody is close enough to the camera to move, so it keeps its own background.", !!monitor.error);
 }
 async function openPreview(clip) {
   $('previewWrap').hidden = false;
@@ -89,18 +90,27 @@ function describe() {
   $('describe').value = describeScene(state.scene, { year: Number($('year').value), place: $('place').value, changeHair: $('changeHair').checked, changeSetting: $('changeSetting').checked });
 }
 
+let allShown = false;
 function showScenes(preferred) {
   const year = Number($('year').value);
   const decade = Math.floor(year / 10) * 10;
-  const list = SCENES.filter((s) => s.decade === decade);
+  const list = SCENES.filter((s) => s.decade === decade), want = SCENES.find((s) => s.id === preferred);
+  if (want && !list.includes(want)) list.unshift(want); // a style borrowed from the next decade
   state.scene = list.find((s) => s.id === (preferred || state.scene?.id)) || list[0];
+  // Show a handful first, always with the chosen one among them.
+  const at = list.indexOf(state.scene); if (at > 5) list.splice(5, 0, ...list.splice(at, 1));
   $('scenes').replaceChildren(...list.map((s) => {
     const l = document.createElement('label');
     const i = Object.assign(document.createElement('input'), { type: 'radio', name: 'scene', value: s.id, checked: s === state.scene });
     i.onchange = () => { state.scene = s; showDetails(); };
-    l.append(i, s.label);
+    l.append(i, s.label); l.hidden = list.indexOf(s) > 5 && !allShown;
     return l;
   }));
+  if (list.length > 6 && !allShown) {
+    const more = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: `${list.length - 6} more` });
+    more.onclick = () => { allShown = true; $('scenes').querySelectorAll('label').forEach((l) => { l.hidden = false; }); $('scenes').querySelectorAll('input')[6].focus(); more.remove(); };
+    $('scenes').append(more);
+  }
   const on = $('scenes').querySelector(':checked')?.parentElement;
   if (on) $('scenes').scrollLeft = on.offsetLeft - ($('scenes').clientWidth - on.offsetWidth) / 2;
   showDetails();
@@ -154,6 +164,17 @@ async function take(kind, list) {
   finally { state.uploads--; refresh(); }
 }
 
+// ---- Picking a style by name ----
+$('styles').append(...STYLES.map((s) => new Option('', s.name)));
+const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
+function pickStyle(final) {
+  const q = plain($('style').value); if (!q) { say($('styleNote'), ''); return; }
+  const names = STYLES.map((s) => [plain(s.name), s]), hit = names.find(([n]) => n === q) || (final && (names.find(([n]) => n.startsWith(q)) || names.find(([n]) => n.includes(q))));
+  if (hit) { $('year').value = hit[1].year; $('found').textContent = ''; showScenes(hit[1].id); say($('styleNote'), `${hit[1].name}, ${hit[1].year}. Move the dial for another year.`); } else if (final) say($('styleNote'), "That style isn't in the list yet. Try a broader name, or pick a scene below.", true);
+}
+$('style').oninput = () => pickStyle(false);
+$('style').onchange = () => pickStyle(true);
+
 let lookupRun = 0;
 async function findSong() {
   const run = ++lookupRun;
@@ -165,7 +186,7 @@ async function findSong() {
     const scene = pickScene(s.year, s.genres);
     $('year').value = s.year;
     $('place').value = s.place;
-    $('titleKind').value = 'song';
+    $('titleKind').value = 'song'; $('style').value = $('styleNote').textContent = '';
     showScenes(scene.id);
     say($('found'), `${s.title} by ${s.artist} ${s.unsure ? `is listed as ${s.year}, but it could be a reissue, so check it` : `came out in ${s.year}`}. ${scene.match ? "Move the dial if that's wrong." : `Its style has no scene of its own in that decade, so everyday clothes are picked. Choose another if it fits better.`}`);
   } catch (e) { if (run === lookupRun) say($('found'), `${e.message} You can set the year and scene yourself below.`, true); }
@@ -207,7 +228,7 @@ async function make() {
     const silent = !state.song || $('sound').value === 'later';
     say($('facts'), [r.bpm && `${Math.round(r.bpm)} beats per minute`, r.count > 1 && `${r.count} shots`, !silent && `song from ${clock(r.songStart)}`].filter(Boolean).join(', ')
       + (silent ? `. The video starts on a beat, so start the song ${r.songStart == null ? 'on a strong beat' : `at ${clock(r.songStart)}.${Math.floor((r.songStart % 1) * 10)}`} in the other app.` : '.')
-      + (place && !r.placed ? " Couldn't find anyone in your video, so it keeps its own background." : ''));
+      + (place && !r.placed ? " Nobody was close enough to the camera to move, so it keeps its own background." : ''));
     $('share').hidden = !navigator.canShare?.({ files: [r.file] });
     $('share').onclick = () => navigator.share({ files: [r.file] }).catch(() => {});
     $('result').hidden = false;
