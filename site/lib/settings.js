@@ -30,7 +30,8 @@ export const GROUPS = {
     pick('titleFont', 'Lettering', 'scene', { scene: 'From this time', Limelight: 'Limelight', Shrikhand: 'Shrikhand', VT323: 'Video tape', 'Archivo Black': 'Bold' }), colour('titleColour', 'Colour', '#fff8e7'),
     range('titleSize', 'Size', 100, 40, 200), pick('titleAt', 'Where', 'auto', { auto: 'Best spot', behind: 'Behind the people', top: 'Top', middle: 'Middle', low: 'Lower down' }), pick('titleStay', 'How long', 'short', { short: 'A few seconds', always: 'The whole video' }),
   ],
-  // These two are for the live camera.
+  // These three are for the live camera.
+  you: [range('reach', 'How much of you to keep', 60, 0, 100), range('sharp', 'Keep me sharp', 100, 0, 100)],
   hands: [
     pick('palette', 'Colours', 'neon', { neon: 'Neon', scene: 'From the scene', rainbow: 'Moving rainbow', gold: 'Gold', ice: 'Ice', fire: 'Fire', white: 'White light' }),
     range('thick', 'Thickness', 100, 30, 300), range('amount', 'How much', 100, 20, 300), range('glow', 'Glow', 100, 0, 200), pick('fade', 'Drawings stay', 'keep', { keep: 'Until I make a fist', slow: 'Ten seconds', fast: 'Two seconds' }),

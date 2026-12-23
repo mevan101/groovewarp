@@ -3,13 +3,12 @@ import { SCENES } from './lib/eras.js';
 import { TRACKS, LICENCES, trackUrl } from './lib/music.js';
 import { PRESETS, tidy, usePreset } from './lib/settings.js';
 import { findBeats, RATE } from './lib/beats.js';
-import { Hold, areaOf, shapeOf, windowOf } from './lib/hands.js';
+import { Hold, areaOf, handShape, shapeOf, windowOf } from './lib/hands.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 import { buildControls, buildPresets, buildTabs, card } from './controls.js';
 import { Stage, motion } from './stage.js';
 import { Effects, PALETTES } from './effects.js';
 import { startTracker } from './tracker.js';
-import { readMask } from './people.js';
 import { drawTitle, drawFrame, loadTitle, FONT } from './title.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,8 +27,8 @@ const stored = () => { try { return JSON.parse(localStorage.getItem('live-settin
 // The people stay where they are, so the light stays on their fingers. The camera stays still for the same reason.
 const FIXED = { size: 100, x: 0, y: 0, move: 'none' };
 const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, inside: false, track: null, song: null, bpm: 110, beats: null, title: null, fx: { ...tidy(stored()), ...FIXED } };
-const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
-let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0;
+const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), outline = canvas(), layer = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
+let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
 const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8);
 const say = (el, t, bad = false) => { el.textContent = t; el.classList.toggle('bad', bad); };
 
@@ -88,9 +87,12 @@ for (const r of document.querySelectorAll('[data-group]')) shows.push(buildContr
 buildPresets($('presets'), Object.keys(PRESETS), (n) => setFx(usePreset(state.fx, n)));
 setFx({}); setScene(state.scene, false);
 
+// Each tip goes away after a few seconds, so it doesn't sit in front of anyone's hands.
+let tip = '', tipAt = 0;
 function hint(text) {
   const mode = MODES.find((m) => m[0] === state.mode), t = text ?? (alone && placeName() ? 'Step closer, so the camera can see you.' : found.hands.length >= mode[3] ? '' : mode[2]);
-  $('hint').hidden = !t || !track; if ($('hint').textContent !== t) $('hint').textContent = t;
+  if (t && t !== tip) { tip = t; tipAt = performance.now(); }
+  $('hint').hidden = !t || !track || (!alone && performance.now() - tipAt > 6000); if ($('hint').textContent !== t) $('hint').textContent = t;
 }
 
 // ---- Starting ----
@@ -98,12 +100,12 @@ async function begin(open) {
   const buttons = $('gate').querySelectorAll('button, input'); buttons.forEach((b) => { b.disabled = true; });
   try {
     await open();
-    say($('gateNote'), 'Getting the hand and face tracker. The first time is up to 30 MB.');
+    say($('gateNote'), 'Getting the hand and face tracker. The first time is up to 45 MB, so Wi-Fi is best.');
     await video.play();
     const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.round((n * k) / 2) * 2);
-    for (const c of [cam, seen, view]) [c.width, c.height] = size;
+    for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
     stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; await loadPlace(); poster();
-    track ||= await startTracker();
+    track ||= await startTracker(); fx.net = track.mesh;
     $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; hint();
     if (!looping) { looping = true; watch(); requestAnimationFrame(show); }
   } catch (e) {
@@ -116,6 +118,8 @@ const useCamera = () => begin(async () => {
   video.srcObject?.getTracks().forEach((t) => t.stop());
   video.srcObject = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
   mirrored = facing === 'user';
+  // Phones that can will keep the picture in focus.
+  const lens = video.srcObject.getVideoTracks()[0]; if (lens.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
 });
 $('camera').onclick = useCamera;
 $('flip').onclick = () => { if (recorder) return; facing = facing === 'user' ? 'environment' : 'user'; useCamera(); };
@@ -125,18 +129,29 @@ $('file').onchange = (e) => e.target.files[0] && begin(async () => {
 });
 
 // ---- Watching: as often as the device can, separately from drawing ----
-let looping = false, alone = false;
+let looping = false, alone = false, metAt = 0;
+const film = (c) => { const g = c.getContext('2d'); g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0); g.drawImage(video, 0, 0, c.width, c.height); g.setTransform(1, 0, 0, 1, 0, 0); };
+// The outline of everyone, with every tracked hand and face added, so the background can never cover those.
+function trace({ mask, hands, face }) {
+  if (outline.width !== mask.w || outline.height !== mask.h) { outline.width = mask.w; outline.height = mask.h; }
+  const g = outline.getContext('2d'), pic = g.createImageData(mask.w, mask.h); let n = 0;
+  for (let i = 0; i < mask.data.length; i++) { pic.data[i * 4] = 255; pic.data[i * 4 + 3] = mask.data[i]; if (mask.data[i] > 127) n++; }
+  alone = n < mask.data.length * 0.014 && !hands.length && !face; if (!alone) metAt = performance.now();
+  g.putImageData(pic, 0, 0); g.save(); g.scale(mask.w / cam.width, mask.h / cam.height); g.fillStyle = g.strokeStyle = '#f00';
+  hands.forEach((h) => handShape(g, h));
+  if (face) { g.beginPath(); OVAL.forEach((k) => g.lineTo(face[k].x, face[k].y)); g.closePath(); g.fill(); g.lineWidth = Math.abs(face[454].x - face[234].x) * 0.08; g.lineJoin = 'round'; g.stroke(); }
+  g.restore();
+}
+const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 async function watch() {
   for (;;) {
     if (document.hidden || video.readyState < 2) { await new Promise((r) => setTimeout(r, 120)); continue; }
-    const g = cam.getContext('2d');
-    g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? cam.width : 0, 0); g.drawImage(video, 0, 0, cam.width, cam.height); g.setTransform(1, 0, 0, 1, 0, 0);
-    try { found = await track(cam); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
-    shapes = found.hands.map(shapeOf); fresh++;
-    if (found.mask && fresh % 8 === 1) alone = readMask(found.mask).reduce((n, v) => n + (v > 127), 0) < 900;
+    film(cam);
+    try { found = await track(cam, state.fx.face !== 'none' || state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
+    shapes = found.hands.map(shapeOf); trace(found); fresh++;
     // Keep the very picture that was looked at, so outlines and people stay together.
-    seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); if (found.mask) stage.people(found.mask);
-    if (state.mode === 'trail' && found.mask) fx.remember(seen, found.mask, hues(performance.now() / 1000));
+    seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); seenAt = fresh;
+    if (state.mode === 'trail') fx.remember(seen, outline, hues(performance.now() / 1000));
     act(performance.now() / 1000); hint();
     await new Promise((r) => setTimeout(r));
   }
@@ -156,22 +171,29 @@ function act(now) {
 const hex = (h) => { const f = (n) => { const k = (n + h * 12) % 12; return Math.round(255 * (0.6 - 0.4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
 // The moving rainbow takes 30 steps, so the soft lights can be reused.
 const hues = (now) => (state.fx.palette === 'rainbow' ? [0, 1, 2, 3, 4].map((i) => hex((Math.floor(now * 6 + i * 6) % 30) / 30)) : state.fx.palette === 'scene' ? [PLACE_COLOURS[placeFor(state.scene)][2], '#ffffff', PLACE_COLOURS[placeFor(state.scene)][2], '#ffe9c9', PLACE_COLOURS[placeFor(state.scene)][2]] : PALETTES[state.fx.palette]);
-let before = 0, next = 0;
+let before = 0, next = 0, usual = 0;
 function show(ms) {
   requestAnimationFrame(show);
   if (!fresh || document.hidden || ms < next) return;
   const f = state.fx, now = ms / 1000, dt = Math.min(0.1, now - before); before = now;
   const W = view.width, H = view.height, u = Math.min(W, H) / 540, { beat, pulse } = musicNow(now), colours = hues(now), o = { u, dt, pulse, time: now, colours, amount: f.amount / 100, facePower: f.facePower / 100, mouth: f.mouth, fade: { slow: 10, fast: 2 }[f.fade] };
-  const today = state.mode === 'window' && !state.inside, used = today ? { ...f, beat: 'none', frame: 'none' } : f;
+  const today = state.mode === 'window' && !state.inside, used = today ? { ...f, beat: 'none', frame: 'none' } : player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
   fx.set({ thickness: f.thick / 100, glowing: f.glow / 100 });
   if (state.set) stage.place(`${state.set.key}|${W}x${H}`, (b) => state.set.draw(W, H, b));
   if (used.frame !== 'none') stage.still('border', `${f.frame}${W}${H}${state.scene.decade}`, () => drawFrame(W, H, f.frame, state.scene.decade));
-  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut: found.mask && state.set && placeName() ? 1 : 0, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now }));
-  // Slow graphics get fewer pictures, which leaves time for following the hands.
-  next = cost > 12 ? ms + cost * 3 : 0;
+  // With nothing to cut out, the camera's newest picture is shown. Otherwise it is the one the outline belongs to.
+  // If nobody can be made out for a moment, the camera is shown as it is: better the room than nobody at all.
+  const lost = alone && performance.now() - metAt > 700, cut = found.mask && state.set && placeName() && !lost ? 1 : 0;
+  // On a slow device that one is shown too, or everything drawn on a face or hand would trail behind it.
+  const late = found.took > 90, newest = late ? seen : layer;
+  if ((!cut || today) && !late) film(layer); else if (today) layer.getContext('2d').drawImage(seen, 0, 0, layer.width, layer.height);
+  if (!cut) { stage.picture(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); seenAt = fresh; }
+  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now }));
+  // Slow graphics get fewer pictures, which leaves time for following the hands. One slow picture must not hold up the next for long.
+  next = cost > 12 ? ms + cost + Math.min(900, 2 * Math.min(cost, usual)) : 0; usual = cost;
   pen.setTransform(1, 0, 0, 1, 0, 0);
   if (today) {
-    pen.drawImage(seen, 0, 0);
+    pen.drawImage(layer, 0, 0);
     if (found.hands.length === 2) {
       const p = windowOf(...found.hands), path = new Path2D(); p.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y))); path.closePath();
       pen.save(); pen.clip(path); pen.drawImage(stage.canvas, 0, 0); pen.restore();
@@ -182,8 +204,11 @@ function show(ms) {
   const m = motion(used, { time: now % 60, pulse, beat }); pen.save(); pen.translate(W / 2, H / 2); if (m.flip) pen.scale(-1, 1); pen.rotate(m.turn); pen.scale(m.zoom, m.zoom); pen.translate(-W / 2 - m.slide[0] * W, -H / 2 + m.slide[1] * H);
   if (state.mode === 'trail') fx.trail(pen, o);
   if (found.face) {
-    if (['mesh', 'mirror', 'neon', 'glitter'].includes(f.face)) fx[f.face](pen, found.face, o);
-    if (f.face === 'glasses') fx.glasses(pen, found.face, state.scene.decade);
+    // A hand in front of the face stays in front of what is drawn on it.
+    const g = layer.getContext('2d'); g.clearRect(0, 0, W, H);
+    if (['mesh', 'mirror', 'neon', 'glitter'].includes(f.face)) fx[f.face](g, found.face, o);
+    if (f.face === 'glasses') fx.glasses(g, found.face, state.scene.decade);
+    if (f.face !== 'none') { g.save(); g.globalCompositeOperation = 'destination-out'; found.hands.forEach((h) => handShape(g, h)); g.restore(); pen.drawImage(layer, 0, 0); }
     fx.sing(found.face, o);
   }
   if (state.mode === 'strings') { if (found.hands.length === 2) fx.strings(pen, found.hands, o); else found.hands.forEach((h) => fx.web(pen, h, o)); }

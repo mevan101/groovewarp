@@ -8,8 +8,8 @@ Mediabunny 1.66.8 and its AAC encoder, MPL-2.0. Only the import address in aac.j
 https://github.com/Vanilagy/mediabunny
 License: https://www.mozilla.org/MPL/2.0/
 
-MediaPipe Selfie Segmentation 0.1.1675465747, Hands 0.4.1675469240 and Face Mesh 0.4.1633559619 by Google, Apache-2.0. Three helper functions in Face Mesh's loader are
-rewritten so that it runs under strict page security (see scripts/build.js); the rest is unmodified:
+MediaPipe Selfie Segmentation 0.1.1675465747 and Tasks Vision 0.10.35 by Google, Apache-2.0, unmodified. So are the
+hand, face and people models in site/models, from https://ai.google.dev/edge/mediapipe/solutions/models:
 https://www.apache.org/licenses/LICENSE-2.0
 
 @ffmpeg/ffmpeg 0.13.0, MIT:

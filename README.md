@@ -59,7 +59,7 @@ afterwards. Use it only on videos of adults who agreed.
   - `controls.js`, `player.js`: the sliders and tabs, and the music player
   - `people.js`: finds people with Google's MediaPipe
   - `live.html`, `live.js`: the live camera page
-  - `tracker.js`: follows hands and faces with Google's MediaPipe; `lib/hands.js` reads hand signs
+  - `tracker.js`, `look.js`, `look-worker.js`, `models/`: follow hands, the face and people with Google's MediaPipe, beside the page; `lib/hands.js` keeps them steady and reads hand signs
   - `effects.js`: everything drawn on hands and faces
   - `convert.js`: turns files the browser can't read into ones it can, with ffmpeg
 - `sets/`: the 3D sets and the dancer as Python code for Blender, and how to render them again

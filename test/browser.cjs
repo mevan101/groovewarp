@@ -25,7 +25,8 @@ writeFileSync(at('bad.mp4'), 'not a video');
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, ...opts });
     const seen = { errors: [], hosts: new Set() };
     page.on('pageerror', (e) => seen.errors.push(e.message));
-    page.on('console', (m) => m.type() === 'error' && seen.errors.push(m.text()));
+    page.on('console', (m) => m.type() === 'error' && !/^(INFO: |[IW]\d{4} )/.test(m.text()) && seen.errors.push(m.text()));
+    page.on('console', (m) => /Too many active WebGL/.test(m.text()) && seen.errors.push(m.text()));
     page.on('request', (r) => { if (/^http/.test(r.url())) seen.hosts.add(new URL(r.url()).host); });
     await page.route(/musicbrainz\.org|itunes\.apple\.com/, (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: r.request().url().includes('/artist?') ? { artists: [{ id: 'x', score: 100, name: 'Chic', country: 'US', tags: [{ name: 'disco', count: 5 }] }] }
       : r.request().url().includes('/recording?') ? { recordings: [{ title: 'Le Freak', 'first-release-date': '1978-07-01', tags: [{ name: 'disco', count: 3 }] }] } : { results: [] } }));
@@ -176,6 +177,26 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await tab(page, 'scene'); let last = null;
       for (const p of await page.locator('[name=where]:not([value=scene]):not([value=own])').all()) { await p.check({ force: true }); last = await changed(last, 2, await p.getAttribute('value')); }
       assert.deepEqual(seen.errors, []);
+    },
+    async 'the background never hides a face, and nothing leaves the device'() {
+      const [page, seen] = await open();
+      // As if the person finder saw nobody at all: only the face tracker is left to keep the face in view.
+      await page.route('**/look.js', async (r) => { const x = await r.fetch(), s = await x.text(), t = s.replace('data: onlyPeople(mask, frame)', 'data: onlyPeople(mask, frame).fill(0)'); assert.notEqual(s, t); await r.fulfill({ response: x, body: t }); });
+      await page.route('**/live.js', async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('pen.setTransform(1, 0, 0, 1, 0, 0);', '$& window.drawn = [found.face?.[1]];') }); });
+      await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
+      await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
+      await page.check('[value=ball]', { force: true }); await tab(page, 'place'); const place = (v) => page.check(`[name=where][value=${v}]`, { force: true });
+      // The average colour around the tip of the nose, and at the top left of the picture, a few times over.
+      const look = async () => {
+        const all = []; for (let i = 0; i < 8; i++) { await page.waitForTimeout(350); all.push(await page.evaluate(() => { const [nose] = window.drawn, c = document.querySelector('#show'), g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; const mean = (x, y) => { g.drawImage(c, x - 25, y - 25, 50, 50, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); }; return nose && [mean(nose.x, nose.y), mean(60, 60)]; })); }
+        assert.ok(all.every(Boolean), 'the face is followed all the time'); return [0, 1].map((k) => all.map((a) => a[k]));
+      };
+      const middle = (l) => [0, 1, 2].map((k) => l.map((c) => c[k]).sort((a, b) => a - b)[l.length >> 1]), apart = (a, b) => a.reduce((s, v, k) => s + Math.abs(v - b[k]), 0);
+      await place('own'); await page.waitForTimeout(1200); const real = await look();
+      await place('disco'); await page.waitForTimeout(1800); const old = await look(); if (process.env.SHOW) await page.screenshot({ path: process.env.SHOW });
+      const face = middle(real[0]), off = old[0].map((c) => apart(c, face)), room = apart(middle(real[1]), middle(old[1])); if (process.env.SHOW) console.log(face, off, room);
+      assert.ok(room > 60, `the room is changed (${room})`); assert.ok(off.filter((d) => d < 110).length >= 7, `the face is still there (${off})`);
+      assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
     },
     async 'live page follows a face, takes a song and records'() {
       const [page, seen] = await open();

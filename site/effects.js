@@ -166,18 +166,18 @@ export class Effects {
   // Every point the tracker sees on the face, with the eyes, brows, irises and lips picked out.
   mesh(g, face, { u, colours, pulse, facePower: k = 0.8 }) {
     u *= Math.min(1.6, Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / (300 * u)); // finer lines on a smaller face
-    const W = window, stroke = (list, colour, width, alpha) => { g.strokeStyle = colour; g.lineWidth = width * u; g.globalAlpha = alpha; g.beginPath(); for (const [a, b] of list) if (face[a] && face[b]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); };
+    const stroke = (list, colour, width, alpha) => { g.strokeStyle = colour; g.lineWidth = width * u; g.globalAlpha = alpha; g.beginPath(); for (const [a, b] of list) if (face[a] && face[b]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); };
     g.save(); g.lineCap = 'round'; g.globalCompositeOperation = 'lighter';
-    stroke(W.FACEMESH_TESSELATION, colours[0], 0.6, (0.16 + 0.3 * pulse) * k * 1.3);
+    stroke(this.net.TESSELATION, colours[0], 0.6, (0.16 + 0.3 * pulse) * k * 1.3);
     g.shadowColor = colours[1]; g.shadowBlur = 8 * u;
-    for (const [n, c] of [['FACE_OVAL', 0], ['LEFT_EYE', 1], ['RIGHT_EYE', 1], ['LEFT_EYEBROW', 2], ['RIGHT_EYEBROW', 2], ['LIPS', 3]]) stroke(W[`FACEMESH_${n}`], colours[c % colours.length], 1.7, k);
+    for (const [n, c] of [['FACE_OVAL', 0], ['LEFT_EYE', 1], ['RIGHT_EYE', 1], ['LEFT_EYEBROW', 2], ['RIGHT_EYEBROW', 2], ['LIPS', 3]]) stroke(this.net[n], colours[c % colours.length], 1.7, k);
     if (face.length > 468) for (const c of [468, 473]) { const r = Math.hypot(face[c].x - face[c + 1].x, face[c].y - face[c + 1].y); g.strokeStyle = '#fff'; g.beginPath(); g.arc(face[c].x, face[c].y, r, 0, 7); g.stroke(); }
     g.restore();
   }
 
   // The face covered in little mirrors that catch the lights.
   mirror(g, face, { colours, pulse, time, facePower: k }) {
-    const T = window.FACEMESH_TESSELATION; g.save(); g.lineWidth = 0.6;
+    const T = this.net.TESSELATION; g.save(); g.lineWidth = 0.6;
     // The outline list holds each triangle as three edges in a row.
     for (let i = 0; i + 2 < T.length; i += 3) {
       const [a, b, c] = [T[i][0], T[i][1], T[i + 1][1]].map((n) => face[n]); if (!a || !b || !c) continue;
@@ -190,7 +190,7 @@ export class Effects {
   }
   features(g, face, colour, width, alpha) {
     const s = Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / 300; g.save(); g.globalAlpha = alpha; g.strokeStyle = colour; g.lineWidth = width * 1.8 * s; g.lineCap = 'round'; g.beginPath();
-    for (const n of ['LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS']) for (const [a, b] of window[`FACEMESH_${n}`]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); g.restore();
+    for (const n of ['LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS']) for (const [a, b] of this.net[n]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); g.restore();
   }
   // Lips, eyes and brows as neon tubes, with stripes on the cheeks.
   neon(g, face, { colours, pulse, facePower: k }) {
