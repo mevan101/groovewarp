@@ -80,6 +80,8 @@ test('finds tempo and beat positions', () => {
     }
   }
   assert.equal(findBeats(new Float32Array(RATE * 5)).bpm, null);
+  const tone = Float32Array.from({ length: RATE * 5 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 220 * i) / RATE));
+  assert.equal(findBeats(tone).bpm, null, 'a steady tone is not a beat');
 });
 
 test('cuts keep the length, stay in order and cover the source', () => {

@@ -61,7 +61,9 @@ const at = (e, x) => {
 
 export function findBeats(pcm) {
   const env = onsetEnvelope(pcm);
-  if (env.length < HZ * 2 || !env.some((x) => x > 0)) return { bpm: null, beats: [] };
+  // A steady tone or near-silence still leaves a little spectral dust. Real hits are far louder than that.
+  let peak = 0; for (const v of env) if (v > peak) peak = v;
+  if (env.length < HZ * 2 || peak < 1) return { bpm: null, beats: [] };
   let best = { score: -1, lag: 0 };
   for (let lag = Math.floor((HZ * 60) / 200); lag <= Math.ceil((HZ * 60) / 55); lag++) {
     let c = 0;

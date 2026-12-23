@@ -32,7 +32,7 @@ const load = () => (ready ||= (async () => {
     dropSpecks(pic.data, SIDE, SIDE); to.putImageData(pic, 0, 0);
     return out;
   };
-})().catch((e) => { ready = null; console.warn(e); throw new Error("Couldn't start the tool that finds people. Choose 'Where I filmed them' instead."); }));
+})().catch((e) => { ready = null; console.warn(e); throw new Error("Couldn't start the tool that finds people. Choose 'Where I filmed' instead."); }));
 
 // Overlapping parts of a picture. People further away are found by looking at these one at a time.
 export const partsOf = (w, h) => [0, 0.25].flatMap((b) => [0, 0.25, 0.5].map((a) => (w >= h ? [a, b, 0.5, 0.75] : [b, a, 0.75, 0.5])));

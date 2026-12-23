@@ -67,7 +67,7 @@ afterwards. Use it only on videos of adults who agreed.
 - `docs/research.md`: market, hosting, models, licenses and what to do next
 
 `npm test` checks the planning, beats, songs and scenes, and needs ffmpeg. `npm run build && npm run test:browser`
-makes real videos in Chromium and needs Playwright.
+makes real videos in Chrome or Chromium and needs Playwright. The browser needs H.264 support, which installed Chrome has and Playwright's Chromium often does not.
 
 ## Limits
 

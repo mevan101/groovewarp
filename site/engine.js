@@ -31,7 +31,7 @@ export async function open(file, onNote = () => {}, kind = 'video') {
     if (file.size > 700e6) throw new Error("This browser can't read that kind of file, and it's too big to convert here. Try another one.");
     onNote("This kind of file needs converting first, which can take a few minutes");
     const { convert } = await import('./convert.js');
-    got = await read(await convert(file, kind)).catch(() => { throw new Error("Couldn't read that file. Try another one."); });
+    got = await read(await convert(file, kind)).catch(() => { throw new Error("Couldn't read that file, even after converting it. Try another one."); });
   }
   return got;
 }
@@ -46,6 +46,7 @@ export async function hear(clip) {
   if (!clip.audio || !(await clip.audio.canDecode())) throw new Error("Couldn't play the sound in that file. Try another one.");
   const parts = [];
   for await (const p of new AudioBufferSink(clip.audio).buffers()) parts.push(p);
+  if (!parts.length) throw new Error("Couldn't play the sound in that file. Try another one.");
   const first = parts[0].buffer, t0 = parts[0].timestamp, last = parts.at(-1);
   const all = new AudioBuffer({ length: Math.ceil((last.timestamp - t0) * first.sampleRate) + last.buffer.length, numberOfChannels: first.numberOfChannels, sampleRate: first.sampleRate });
   for (const { buffer, timestamp } of parts) for (let c = 0; c < all.numberOfChannels; c++) all.copyToChannel(buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)), c, Math.round((timestamp - t0) * all.sampleRate));
