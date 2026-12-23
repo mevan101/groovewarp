@@ -1,22 +1,9 @@
 // Finds when a song first came out and what scene it belonged to.
 const get = async (url) => {
-  const r = await fetch(url, { headers: { 'User-Agent': `groovewarp/0.1 (${process.env.PUBLIC_ORIGIN || 'personal use'})` }, signal: AbortSignal.timeout(10_000) });
+  const r = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
   return r.json();
 };
-// MusicBrainz allows one request a second per app, so lookups take turns and repeats are remembered.
-const cache = new Map();
-let turn = Promise.resolve();
-export function lookupSongShared(title, artist, look = lookupSong, gapMs = 1100) {
-  const key = `${title}|${artist}`.toLowerCase();
-  if (cache.has(key)) return cache.get(key);
-  const p = turn.then(() => look(title, artist));
-  turn = p.catch(() => {}).then(() => new Promise((r) => setTimeout(r, gapMs)));
-  cache.set(key, p);
-  p.catch(() => cache.delete(key));
-  if (cache.size > 2000) cache.delete(cache.keys().next().value);
-  return p;
-}
 const quote = (t) => `"${t.replace(/["\\]/g, ' ')}"`;
 
 // "Song (Live) - 2011 Remaster" and "Söng" both compare equal to "song".
@@ -44,7 +31,7 @@ async function musicbrainz(fetchJson, path, gapMs) {
 const tagsOf = (x) => [...(x?.tags || [])].filter((t) => t.count > 0).sort((a, b) => b.count - a.count).map((t) => t.name);
 
 export async function lookupSong(title, artist, fetchJson = get, gapMs = 1100) {
-  const itunes = fetchJson(`https://itunes.apple.com/search?entity=song&limit=25&term=${q(`${title} ${artist}`)}`).catch((e) => { console.error('iTunes:', e.message); return null; });
+  const itunes = fetchJson(`https://itunes.apple.com/search?entity=song&limit=25&term=${q(`${title} ${artist}`)}`).catch((e) => { return null; });
   let who = null, recs = [], reached = false;
   try {
     // Finding the artist first also matches names written in another alphabet.
@@ -61,7 +48,7 @@ export async function lookupSong(title, artist, fetchJson = get, gapMs = 1100) {
       recs = recs.filter((r) => r['artist-credit']?.[0]?.name === lead.name);
       if (lead.artist?.id) who = await musicbrainz(fetchJson, `artist/${lead.artist.id}?fmt=json&inc=tags`, gapMs);
     }
-  } catch (e) { if (!artist && recs.length) reached = true; else if (!reached) console.error(e.message); }
+  } catch (e) { if (!artist && recs.length) reached = true; }
   const it = await itunes;
   if (!reached && !it) throw new Error("Couldn't reach the song databases.");
 

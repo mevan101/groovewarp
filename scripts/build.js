@@ -1,0 +1,23 @@
+// Copies the free tools the page needs next to it, so the site is plain files with nothing to load from elsewhere.
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+const at = (p) => new URL(`../${p}`, import.meta.url);
+rmSync(at('site/vendor'), { recursive: true, force: true });
+mkdirSync(at('site/vendor/ffmpeg'), { recursive: true });
+mkdirSync(at('site/vendor/fonts'), { recursive: true });
+for (const f of ['index', 'classes', 'const', 'errors', 'types', 'utils', 'worker']) cpSync(at(`node_modules/@ffmpeg/ffmpeg/dist/esm/${f}.js`), at(`site/vendor/ffmpeg/${f}.js`));
+for (const f of ['ffmpeg-core.js', 'ffmpeg-core.wasm']) cpSync(at(`node_modules/@ffmpeg/core/dist/esm/${f}`), at(`site/vendor/ffmpeg/${f}`));
+const version = (p) => JSON.parse(readFileSync(at(`node_modules/${p}/package.json`))).version;
+let notes = `Groovewarp uses these free tools.
+
+ffmpeg for browsers (@ffmpeg/core ${version('@ffmpeg/core')}), GPL-2.0-or-later. It is unmodified. Source code:
+https://github.com/ffmpegwasm/ffmpeg.wasm and https://ffmpeg.org
+License: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+@ffmpeg/ffmpeg ${version('@ffmpeg/ffmpeg')}, MIT:
+${readFileSync(at('node_modules/@ffmpeg/ffmpeg/LICENSE'), 'utf8')}
+`;
+for (const f of ['limelight', 'shrikhand', 'vt323', 'archivo-black']) {
+  cpSync(at(`node_modules/@fontsource/${f}/files/${f}-latin-400-normal.woff2`), at(`site/vendor/fonts/${f}.woff2`));
+  notes += `\n${f} font:\n${readFileSync(at(`node_modules/@fontsource/${f}/LICENSE`), 'utf8')}\n`;
+}
+writeFileSync(at('site/vendor/licenses.txt'), notes);

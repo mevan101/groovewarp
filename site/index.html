@@ -4,18 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Groovewarp</title>
-<link rel="stylesheet" href="/style.css">
+<meta name="description" content="Pick a song and take your video back to its time. Free, no account, no watermark, and your video stays on your device.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://musicbrainz.org https://itunes.apple.com; img-src 'self' blob: data:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#17211f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <h1>Groovewarp</h1>
-  <p>Take a video back to the year of a song.</p>
+  <p>Take your video back to the time of a song.</p>
+  <p class="promise">Free, no watermark, and your videos stay on this device.</p>
 </header>
 
 <main>
-  <section class="files">
+  <section class="files" aria-label="Your files">
     <label class="drop" id="videoDrop"><input type="file" id="video" accept="video/*" multiple><b>Add your videos</b><span>One or several, from 2 seconds long</span></label>
-    <label class="drop" id="songDrop"><input type="file" id="song" accept="audio/*,video/*"><b>Add the song</b><span>An audio file you own</span></label>
+    <label class="drop" id="songDrop"><input type="file" id="song" accept="audio/*,video/*"><b>Add the song</b><span>An audio file you may use</span></label>
+    <div class="nosong" id="noSong">
+      <p>No song file? Play the song somewhere and tap along. You can add it later in TikTok or Instagram.</p>
+      <button type="button" class="quiet" id="tap">Tap the beat</button>
+      <label>Beats per minute<input id="bpm" type="number" min="40" max="240" step="0.1" inputmode="decimal"></label>
+    </div>
   </section>
 
   <form id="lookup" class="lookup">
@@ -59,31 +72,37 @@
   </section>
 
   <section aria-labelledby="cutH">
-    <h2 id="cutH">Timing</h2>
+    <h2 id="cutH">Timing and extras</h2>
     <div class="timing">
-      <label>Length <output id="secOut"></output><input type="range" id="seconds" min="2" max="30" value="10"></label>
+      <label>Length <output id="secOut"></output><input type="range" id="seconds" min="2" max="60" value="10"></label>
       <label>Cut the video<select id="cut"><option value="4">Every 4 beats</option><option value="2">Every 2 beats</option><option value="8">Every 8 beats</option><option value="0">Don't cut it</option></select></label>
       <label>Shape<select id="shape"><option value="original">Same as my video</option><option value="tall">Tall (TikTok, Reels, Shorts)</option><option value="square">Square</option><option value="wide">Wide (YouTube)</option></select></label>
-      <label>Song starts at (seconds)<input id="songStart" type="number" min="0" step="0.1" placeholder="Loudest part"></label>
+      <label id="soundWrap">Sound<select id="sound"><option value="song">Put the song in the video</option><option value="later">Silent, I'll add the song in another app</option></select></label>
+      <label id="startWrap">Song starts at (seconds)<input id="songStart" type="number" min="0" step="0.1" placeholder="Loudest part"></label>
       <label id="origWrap" hidden>Keep original sound <output id="origOut">0%</output><input type="range" id="orig" min="0" max="100" value="0"></label>
+      <label>Title on the video<select id="titleKind"><option value="year">The year</option><option value="song">The year and the song</option><option value="none">No title</option></select></label>
+      <label class="tick"><input type="checkbox" id="reveal" checked>Start as it looks today, then go back in time on the beat</label>
     </div>
   </section>
 
-  <label class="consent" id="rightsWrap" hidden><input type="checkbox" id="rights">I may use this video and this song, and the people in the video are fine with it.</label>
-
   <section class="go">
     <button id="make" disabled>Make the video</button>
+    <button type="button" class="quiet" id="stop" hidden>Stop</button>
     <p id="status" role="status">Add a video and a song to start.</p>
+    <progress id="bar" max="1" value="0" hidden aria-label="Progress"></progress>
   </section>
 
   <section id="result" hidden>
     <video id="player" controls playsinline></video>
     <p id="facts"></p>
-    <a id="save" download="groovewarp.mp4">Save the video</a>
+    <div class="done"><a id="save" class="button" download="groovewarp.mp4">Save the video</a><button type="button" class="quiet" id="share" hidden>Share</button></div>
   </section>
 
-  <footer id="privacy" hidden><p></p><button class="quiet" id="forget">Delete my files now</button></footer>
+  <footer>
+    <p>Your videos and songs never leave this device. Only the song title and artist you type are sent, to MusicBrainz and Apple's iTunes search, to find the year. Post only videos and music you have the right to use.</p>
+    <a href="https://github.com/mevan101/groovewarp">Source code</a> <a href="vendor/licenses.txt">Free tools used</a>
+  </footer>
 </main>
-<script type="module" src="/app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

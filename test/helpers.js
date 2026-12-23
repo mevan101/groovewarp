@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { RATE } from '../src/beats.js';
+import { readFile, writeFile } from 'node:fs/promises';
+import { inspect } from '../site/lib/pipeline.js';
+import { RATE } from '../site/lib/beats.js';
 
 export const dir = mkdtempSync(join(tmpdir(), 'groovewarp-'));
 export const ff = (...a) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...a]);
@@ -12,3 +14,13 @@ export const click = (bpm, off) => `aevalsrc='0.8*exp(-40*mod(t-${off}+10*${60 /
 ff('-f', 'lavfi', '-i', click(112, 0.2), song);
 export const pcm = (f) => { const b = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', f, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { maxBuffer: 1e9 }); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 
+// The same render code as the page, run by this computer's ffmpeg.
+export const tools = {
+  run: async (args) => { ff('-nostdin', ...args); },
+  probe: async (args) => execFileSync('ffprobe', args, { encoding: 'utf8' }),
+  read: (p) => readFile(p),
+  write: (p, b) => writeFile(p, b),
+};
+export const info = (f) => inspect(tools, f);
+// Average red, green, blue of the whole picture at one moment.
+export const colour = (f, t) => [...execFileSync('ffmpeg', ['-loglevel', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];

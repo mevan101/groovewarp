@@ -1,47 +1,82 @@
 # Research, December 2026
 
-## Where Groovewarp can win
+Figures marked "reported" come from third-party articles, not from the company itself.
 
-| Product | What it is good at | What it leaves open |
-| --- | --- | --- |
-| Spotify, YouTube Music, Amazon Music | Licensed catalogues of songs to listen to | They play music; they don't put you in the song's world |
-| CapCut | Full timeline editing, templates, phone apps | You build the look yourself. [Pro was reported at $179.99 a year](https://www.prismposter.com/blog/capcut-alternatives) in July 2026, and some 1080p/60 exports moved behind payment |
-| Higgsfield | Many paid AI video models on one balance | [Monthly credits don't roll over](https://vdobloom.com/blog/higgsfield-vs-runway/); general-purpose, not built around a song |
-| Throwbeat | Photo slideshows cut to the beat | Photos, not period transformation of video |
+## Is there a market?
 
-Groovewarp should not try to match a full editor or a music catalogue. Its one job is:
-**pick a song, and your video belongs to its time.** The test to beat is simple: someone with
-no editing skill gets a video worth sharing in under a minute of their own effort.
+- Luminate's 2026 midyear report says about 60% of Gen Z listeners mostly play music from the 1990s
+  or earlier, [up from 18% in 2021](https://luminatedata.com/blog/luminate-2026-midyear-report-trends-in-music-television-film/).
+  People who love an era they never lived in are as much the audience as people who miss it.
+- Photo apps have shown how far one good "see yourself as" effect can travel. Epik was estimated at
+  [2.8 million downloads in two weeks](https://appfigures.com/resources/insights/20231006/amp?f=5) in 2023,
+  and Remini's daily revenue [rose from about $90K to $567K](https://appfigures.com/resources/insights/20230714/2-this-latest-tiktok-success-story-grew-revenue-5x-in-a-week).
+  Those waves fade quickly, so the effect has to be easy to share.
+- No product turned up that starts from a song and takes a person's own video to its time. That is a
+  light search, not proof.
 
-Next, in order:
+## What people dislike today, and our answer
 
-1. Judge the clothing change on 20 real clips, and fix the scenes that look wrong.
-2. Have people from each scene's country and generation check its clothes and hair.
-3. A "free for visitors" clothing change: once the repository is public, each visitor can open
-   the notebook in their own Colab account.
-4. Phone app, where ML Kit and MediaPipe can run on the device.
+| Complaint | Groovewarp |
+| --- | --- |
+| Of 2,881 negative CapCut reviews, [900 name Pro or a paywall](https://unstar.app/blog/capcut-everything-is-pro-now-cant-export-reviews-2026), and 70 an export refused at the last step | No paid tier. If it renders, you can save it |
+| Watermark removal behind payment | No watermark |
+| Worry about who owns and sees uploads | Nothing is uploaded |
+| Few people own song files, and uploaded audio can be muted | Tap the beat, save silent, add the licensed song in TikTok or Instagram |
+| Editing takes skill | Pick a song, add clips, press one button |
 
-## AI models for changing clothes
+Spotify, YouTube Music and Amazon Music sell listening. They are where the songs live, not rivals to beat.
+CapCut and Higgsfield remain far broader tools. Groovewarp should be better at one thing only.
 
-Only free models are considered. Paid services such as Runway and Higgsfield are ruled out.
+## Free hosting
+
+| Option | Verdict |
+| --- | --- |
+| GitHub Pages | **Chosen.** Free, with [a soft limit of 100 GB a month and 1 GB per site](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits). [Not allowed for commercial software services](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features), so move if Groovewarp ever charges |
+| Hugging Face Spaces | Free app hosting [has been cut back](https://discuss.huggingface.co/t/official-community-complaint-revert-free-cpu-basic-spaces-and-remove-anti-developer-sdk-restrictions/177703), and new accounts report a quota of zero |
+| Our own server | Not free, slower for many visitors at once, and we would hold people's videos |
+
+This only works because ffmpeg has a [free browser build](https://github.com/ffmpegwasm/ffmpeg.wasm). Version
+0.13.0 was checked here: it has every filter the film looks use and reads iPhone HEVC and HDR video.
+It is GPL-licensed, so the site links to its source.
+
+The first visit downloads about 34 MB before compression.
+
+Song lookups also go straight from the visitor to MusicBrainz and iTunes. Each visitor gets their own
+request limit. [MusicBrainz is free for non-commercial use](https://musicbrainz.org/doc/MusicBrainz_API).
+
+## Free GPU for clothing changes
+
+| Option | What is known |
+| --- | --- |
+| Google Colab T4 | What the notebook targets. [Colab's terms](https://research.google.com/colaboratory/faq.html) forbid running a web service on it, so each person runs the notebook on their own account |
+| Kaggle | Reported at [about 30 GPU hours a week](https://aiagentskit.com/blog/google-colab-vs-kaggle-notebooks-free-gpu/) after phone verification. The best backup if Colab has no GPU. The notebook's upload step would need a small change |
+| Hugging Face ZeroGPU | The [official page](https://huggingface.co/docs/hub/spaces-zerogpu) lets free accounts older than 30 days host 2 apps. Visitors use their own daily minutes, which are few (3.5 to 5 reported). **The most promising way to offer clothing changes to the public for free**, if one clip can fit in that time |
+
+## AI models for clothing changes
+
+Only free models are considered.
 
 | Model | License | Verdict |
 | --- | --- | --- |
-| [Wan 2.1 VACE 1.3B](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) | Apache 2.0 | Used in the notebook. Small, and repaints only a masked area |
-| [Lucy Edit Dev 5B](https://huggingface.co/decart-ai/Lucy-Edit-Dev) | Non-commercial | Good at clothes, but can't be used in a public product |
+| [Wan 2.1 VACE 1.3B](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) | Apache 2.0 | Used. Small, and repaints only a masked area |
+| Wan 2.1 VACE 14B | Apache 2.0 | Better quality, needs a much larger GPU |
+| CausVid speed-up for Wan 1.3B | [Non-commercial](https://huggingface.co/blog/diffusersjs) | About 4 steps instead of 30, but the license rules it out for a product |
+| [Lucy Edit Dev 5B](https://huggingface.co/decart-ai/Lucy-Edit-Dev) | Non-commercial | Same problem |
 
-Wan 2.1 VACE 14B is the step up in quality and needs a much larger GPU.
+[MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) finds clothes, hair and faces.
+ML Kit is for Android and iOS apps, so it only matters if there is a phone app later.
 
-## Google Colab
+## Music that is free to use
 
-- Google AI Pro was [reported to include 200 compute units a month](https://fastero.com/blog/colab-compute-units).
-  At the reported L4 rate of 1.5 to 1.9 units an hour, that is roughly 100 hours or more.
-- [Colab's terms](https://research.google.com/colaboratory/faq.html) forbid media serving and
-  other web services, so it can process your own clips but can't run the public site.
+- Recordings published in 1925 or earlier are [public domain in the US](https://web.law.duke.edu/cspd/publicdomainday/2026/).
+  That covers early Louis Armstrong and Bessie Smith: a ready-made library for the 1920s scenes. Other countries differ.
+- The [Internet Archive](https://blog.archive.org/public-domain-day-2026/) holds many of them.
+- Jamendo's free API is reported as non-commercial only.
 
-## Google's media tools
+## Next, in order
 
-- **MediaPipe** [separates clothes, hair, face and background](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter).
-  The notebook uses it to protect faces.
-- **ML Kit** is for Android and iOS apps, so it has no place in a website. It becomes useful
-  with a phone app.
+1. Run the clothing notebook on a real clip. Everything about clothes depends on this result.
+2. Put the site online and get 20 people to make a video. Count how many save or share it.
+3. Have people from each scene's country and generation check its clothes and hair.
+4. If the notebook looks good, time one clip and try it on ZeroGPU.
+5. Add a small shelf of public-domain 1920s songs.

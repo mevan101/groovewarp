@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { SCENES, describeScene, pickScene } from '../src/eras.js';
-import { LOOKS } from '../src/looks.js';
-import { findBeats, RATE } from '../src/beats.js';
-import { planCuts, planShots } from '../src/ffmpeg.js';
-import { lookupSong } from '../src/song.js';
+import { SCENES, describeScene, pickScene } from '../site/lib/eras.js';
+import { LOOKS } from '../site/lib/looks.js';
+import { findBeats, RATE } from '../site/lib/beats.js';
+import { planCuts, planShots } from '../site/lib/render.js';
+import { lookupSong } from '../site/lib/song.js';
 import { dir, ff, click, pcm } from './helpers.js';
 
 test('every scene has a valid look and a full description', () => {
