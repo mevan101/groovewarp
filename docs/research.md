@@ -75,6 +75,22 @@ ML Kit is for Android and iOS apps, so it only matters if there is a phone app l
 - The [CC0-1.0-Music collection](https://github.com/SoundSafari/CC0-1.0-Music) gathers tracks from FreePD and the Free Music Archive. The site's 50 tracks come from there.
   Some of its files carry a non-commercial tag inside, so each track's own tags were read and those were left out.
 
+## Hits, without breaking the law
+
+A site like this can't play hits. The song and the recording each have an owner, and putting either one to a picture needs
+a licence from them. This is what was checked, not legal advice:
+
+- **Covers and instrumentals** don't get around it. A cover in a video [still needs the publisher's permission](https://www.gema.de/en/help/creators/rights/synchronisation-rights/i-want-to-offer-a-cover-version-for-download-streaming-sale-what-do-i-need-to-consider),
+  and so does [a karaoke version](https://www.karaoke-version.com/help/self-licensing_335.html). Naming the artist is not permission.
+- **Apple's 30-second previews** are there [to promote its store, not for entertainment](https://performance-partners.apple.com/search-api).
+- **Spotify** [doesn't allow its music to be matched to pictures](https://developer.spotify.com/policy). A **YouTube** player has to [stay visible](https://developers.google.com/youtube/terms/required-minimum-functionality) and can't go into a video.
+- **TikTok and Instagram** pay for music libraries that cover personal posts. [Business posts need music cleared for that](https://ads.tiktok.com/help/article/commercial-music-library).
+- Titles, names and years are facts, so a list of hits is fine.
+
+So the site knows about hits but never holds one. A visitor picks a hit, which sets the year and the scene, and plays it
+on their own phone or speaker. The page measures its beat through the microphone, cuts the video on it and saves the video
+without sound. The visitor adds the real song in the app they post in.
+
 ## Next, in order
 
 1. Run the clothing notebook on a real clip. The site now adds hats, glasses, jewellery and moustaches by itself; whole outfits depend on this result.

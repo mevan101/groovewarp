@@ -13,6 +13,8 @@ ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=6', '-f', 'lavfi', '-i', 'sin
 ff('-f', 'lavfi', '-i', 'mandelbrot=s=360x640:r=30', '-t', '4', '-pix_fmt', 'yuv420p', at('b.mp4'));
 ff('-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:r=30:d=3', '-c:v', 'libx265', '-x265-params', 'log-level=error', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-colorspace', 'bt2020nc', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-tag:v', 'hvc1', at('hdr.mov'));
 ff('-f', 'lavfi', '-i', "aevalsrc='0.8*exp(-40*mod(t,0.5))*sin(2*PI*90*t)':s=44100:d=12", '-b:a', '128k', at('song.mp3'));
+// What the pretend microphone hears: 120 beats a minute in a noisy room.
+ff('-f', 'lavfi', '-i', "aevalsrc='0.4*exp(-30*mod(t,0.5))*sin(2*PI*110*t)+0.03*(random(0)-0.5)':s=48000:d=30", '-ac', '1', at('room.wav'));
 // An official NASA portrait (public domain), moved around to stand in for a dancing person.
 ff('-loop', '1', '-i', join(__dirname, 'person.jpg'), '-t', '4', '-vf', "scale=720:720,pad=1480:720:380:0:0x9a9a92,crop=1280:720:100+90*sin(t*3):0", '-r', '30', '-pix_fmt', 'yuv420p', at('person.mp4'));
 writeFileSync(at('bad.mp4'), 'not a video');
@@ -20,7 +22,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
 (async () => {
   const srv = spawn('node', ['scripts/serve.js'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => srv.stdout.once('data', r));
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${at('room.wav')}`] });
   // The stand-in for a person is a photo of someone real, so that one is never dressed up: those tests start with everything off.
   const BARE = { head: 'none', eyes: 'none', neck: 'none', ear: 'none', lip: 'none', colour: '' };
   const open = async (opts, wear = BARE) => {
@@ -146,7 +148,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.match(await page.textContent('#styleNote'), /isn't in the list/);
     },
     async 'a free track plays, fills in the scene and goes in the video'() {
-      const [page, seen] = await open();
+      const [page, seen] = await open(); await source(page, 'track');
       await page.fill('#trackFind', 'bluegrass'); assert.equal(await page.locator('#tracks button').count(), 1);
       await page.click('#tracks button');
       await page.waitForFunction(() => /Still Pickin/.test(document.querySelector('#nowPlaying').textContent), null, { timeout: 20_000 });
@@ -213,6 +215,27 @@ writeFileSync(at('bad.mp4'), 'not a video');
       for (const m of ['web', 'fire', 'bolt', 'magic', 'comic', 'hero']) { await page.check(`[value=${m}]`, { force: true }); assert.equal(await step.isVisible(), m === 'hero'); await page.waitForTimeout(300); }
       await step.click(); assert.equal(await step.textContent(), 'Change back'); assert.ok(await page.isVisible('[data-group=hero] select'));
       await page.click('#checking summary'); await page.waitForFunction(() => /Hands.*Face.*Light.*Speed.*Your room/.test(document.querySelector('#check').textContent), null, { timeout: 8000 }); assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
+    },
+    async 'a hit: its year and place, its beat heard in the room, and a silent video for the real song'() {
+      const [page, seen] = await open({ permissions: ['microphone'] });
+      await page.waitForSelector('#from-hit .tracks button'); assert.ok(await page.locator('#from-hit .tracks button').count() > 20);
+      await page.fill('#from-hit input[type=search]', 'waterloo abba'); await page.waitForFunction(() => document.querySelectorAll('#from-hit .tracks button').length === 1); await page.click('#from-hit .tracks button');
+      assert.equal(await page.textContent('#yearOut'), '1974'); assert.match(await page.textContent('.hit'), /Waterloo.*ABBA/s); assert.ok(await page.isDisabled('#play'));
+      for (const a of await page.$$eval('.hit a', (l) => l.map((x) => [x.target, x.rel]))) assert.deepEqual(a, ['_blank', 'noopener noreferrer']);
+      await page.click('.hit button:has-text("Listen for the beat")'); await page.waitForFunction(() => /Got it/.test(document.querySelector('.hit .note').textContent), null, { timeout: 40_000 }); await page.waitForFunction(() => /^Listen/.test(document.querySelector('.hit button').textContent), null, { timeout: 15_000 });
+      const bpm = Number(await page.inputValue('#bpm')); assert.ok(Math.abs(bpm - 120) < 2, String(bpm));
+      // Undo, redo and coming back later all remember it.
+      await page.waitForTimeout(700); while (await page.isVisible('.hit')) await page.click('#undo'); assert.ok(await page.isEnabled('#play')); while (await page.isEnabled('#redo')) await page.click('#redo'); assert.match(await page.textContent('.hit'), /Waterloo/);
+      await page.waitForTimeout(700); await page.reload(); await page.waitForSelector('.hit h2'); assert.equal(await page.textContent('#yearOut'), '1974'); assert.ok(Math.abs(Number(await page.inputValue('#bpm')) - 120) < 2); await page.waitForFunction(() => !document.querySelector('.wait'));
+      await page.setInputFiles('#video', at('b.mp4')); await monitor(page); await tab(page, 'video'); await slide(page, '#seconds', 2);
+      const r = await done(page, 'hit.mp4'); assert.equal(r.audio, false); assert.match(await page.textContent('#facts'), /add “Waterloo” by ABBA in TikTok or Instagram/); await page.click('#again');
+      // Going for free music instead brings the sound back.
+      await tab(page, 'music'); await page.click('.hit button:has-text("Use free music")'); assert.ok(await page.isVisible('#tracks')); assert.ok(!await page.isDisabled('#play'));
+      // Live, the same song moves the room to its year, and the beat is followed.
+      await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4')); await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
+      await tab(page, 'music'); await page.fill('#from-hit input[type=search]', 'waterloo abba'); await page.waitForFunction(() => document.querySelectorAll('#from-hit .tracks button').length === 1); await page.click('#from-hit .tracks button');
+      assert.match(await page.inputValue('#era'), /70s$/); await page.click('.hit button:has-text("Listen for the beat")'); await page.waitForFunction(() => /1[12]\d beats per minute/.test(document.querySelector('.hit .note').textContent), null, { timeout: 60_000 });
+      await page.click('.hit button:has-text("Stop listening")'); assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
     },
     async 'live page follows a face, takes a song and records'() {
       const [page, seen] = await open();

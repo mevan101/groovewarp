@@ -72,9 +72,17 @@
         <div class="rows" data-group="film"></div>
       </div>
       <div class="page" id="page-music" data-tab="Music" hidden>
-        <div class="rows"><label>Free music<select id="track"><option value="">No music</option></select></label></div>
-        <label class="drop flat"><input type="file" id="song" accept="audio/*,video/*"><b>Add your own song</b><span>An audio file you have the right to use</span></label>
-        <p id="songNote" class="note" role="status"></p>
+        <span class="seg wide" role="radiogroup" aria-label="Where the music comes from" id="sources"></span>
+        <div id="from-hit"></div>
+        <div id="from-room" hidden>
+          <p class="note">Play any music out loud, on a speaker or another device. The page listens for its beat and moves with it. The sound is never saved.</p>
+          <div id="hearing"></div>
+        </div>
+        <div id="from-track" hidden>
+          <div class="rows"><label>Free music<select id="track"><option value="">No music</option></select></label></div>
+          <label class="drop flat"><input type="file" id="song" accept="audio/*,video/*"><b>Add your own song</b><span>An audio file you have the right to use</span></label>
+          <p id="songNote" class="note" role="status"></p>
+        </div>
       </div>
     </div>
     <div class="go">

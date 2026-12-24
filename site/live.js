@@ -16,6 +16,7 @@ import { startRoom, startTracker } from './tracker.js';
 import { Makeover } from './makeover.js';
 import { drawTitle, drawFrame, loadTitle, fontOf } from './title.js';
 import { hand } from './take.js';
+import { hitPicker } from './hit-picker.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -38,7 +39,7 @@ const MODES = [
 const stored = (name = 'live-settings') => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
 // The people stay where they are, so the light stays on their fingers. The camera stays still for the same reason.
 const FIXED = { size: 100, x: 0, y: 0, move: 'none' };
-const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, track: null, song: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
+const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, track: null, song: null, hit: null, ear: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
 const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), outline = canvas(), layer = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
 let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
 const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.35), clench = new Hold(0.6), release = new Hold(0.6);
@@ -94,7 +95,8 @@ async function loadPlace() {
 }
 // Before the camera starts, the page shows the place you would step into.
 const poster = () => { if (state.set) pen.drawImage(state.set.draw(view.width, view.height, 0), 0, 0); };
-function setScene(scene, announce = true) {
+function setScene(scene, announce = true, hit = null) {
+  state.hit = hit;
   state.scene = scene; $('era').value = scene.id;
   const c = PLACE_COLOURS[placeFor(scene)], root = document.documentElement.style;
   ['--bg', '--panel', '--lamp'].forEach((n, i) => root.setProperty(n, c[i]));
@@ -356,14 +358,14 @@ function show(ms) {
   if (state.mode === 'sparks') fx.sparks(found.hands, shapes, o);
   // The rock giant's eyes glow.
   if (state.mode === 'hero' && hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
-  powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.scene.decade}` });
+  powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
   if (state.mode === 'draw' && show.last !== fresh) fx.draw(found.hands, shapes, o);
   show.last = fresh;
   fx.move(pen, o); pen.restore();
   if (state.title) {
     const age = now - state.title.at, a = Math.min(1, age / 0.2, (2.2 - age) / 0.4);
     if (a <= 0 && age > 1) state.title = null;
-    else if (a > 0) { state.title.canvas ||= drawTitle(W, H, { main: `${state.scene.decade}s`, small: state.scene.label, font: fontOf(state.scene) }); pen.globalAlpha = a; pen.drawImage(state.title.canvas, 0, 0); pen.globalAlpha = 1; }
+    else if (a > 0) { state.title.canvas ||= drawTitle(W, H, { main: state.hit ? String(state.hit.year) : `${state.scene.decade}s`, small: state.hit ? state.hit.title : state.scene.label, font: fontOf(state.scene) }); pen.globalAlpha = a; pen.drawImage(state.title.canvas, 0, 0); pen.globalAlpha = 1; }
   }
 }
 
@@ -371,6 +373,7 @@ function show(ms) {
 let ctx = null, player = null, out = null, startedAt = 0;
 const audio = () => { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); out ||= ctx.createMediaStreamDestination(); ctx.resume(); return ctx; };
 function musicNow(now) {
+  if (state.ear) { const t = Math.max(0, ((now - state.ear.beat) * state.ear.bpm) / 60), age = ((t % 1) * 60) / state.ear.bpm; return { beat: Math.floor(t) % 2, pulse: Math.exp(-5 * age) }; }
   if (state.beats && player) {
     const t = (ctx.currentTime - startedAt) % state.song.duration, b = state.beats; let i = 0, j = b.length;
     while (i < j) { const m = (i + j) >> 1; if (b[m] <= t) i = m + 1; else j = m; }
@@ -392,12 +395,34 @@ async function playSong(get, name, credit) {
 }
 for (const d of [...new Set(TRACKS.map((t) => Math.floor(t.year / 10) * 10))]) { const g = Object.assign(document.createElement('optgroup'), { label: `${d}s` }); g.append(...TRACKS.filter((t) => Math.floor(t.year / 10) * 10 === d).map((t) => new Option(`${t.title}, ${t.kind.toLowerCase()}`, t.id))); $('track').append(g); }
 $('track').onchange = () => {
+  hits.clear();
   const t = TRACKS.find((x) => x.id === $('track').value);
   if (!t) { playing++; player?.stop(); player = null; state.beats = state.track = null; say($('songNote'), ''); return; }
   setScene(SCENES.find((s) => s.id === t.scene)); // the scene goes where the music is from
   playSong(async () => { const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again."); return r.arrayBuffer(); }, `${t.title} by ${t.by}`, t);
 };
-$('song').onchange = (e) => { const file = e.target.files[0]; if (file) { $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
+$('song').onchange = (e) => { const file = e.target.files[0]; if (file) { hits.clear(); $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
+// Real hits play out loud somewhere else, and the page follows their beat.
+const quiet = () => { playing++; player?.stop(); player = null; state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
+const hits = hitPicker($('from-hit'), {
+  year: 1979, live: true,
+  onPick(h) { state.ear = null; if (!h) return; quiet(); if (h.bpm) state.bpm = h.bpm; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
+  onBeat(x) { if (player) quiet(); state.ear = { bpm: x.bpm, beat: x.beat }; state.bpm = x.bpm; },
+  onQuiet() { state.ear = null; },
+  steps(h, links) {
+    const line = (text) => Object.assign(document.createElement('p'), { textContent: text });
+    return [
+      [line('Play it out loud, on a speaker or another device.'), links],
+      [line('Let the page listen, so everything moves on its beat.'), ...hits.listener()],
+      [line('Record yourself. The recording has no sound. Post it in TikTok or Instagram, and add the song from their own music library. They pay for licences that cover personal posts. A business post needs its own.')],
+    ];
+  },
+});
+$('hearing').append(...hits.listener()); hits.show();
+$('sources').replaceChildren(...Object.entries({ hit: 'Hits', room: 'Around you', track: 'Free music' }).map(([value, text], i) => {
+  const l = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'source', value, checked: !i });
+  r.onchange = () => { hits.hush(); for (const v of ['hit', 'room', 'track']) $(`from-${v}`).hidden = v !== value; }; l.append(r, text); return l;
+}));
 // The finger piano: a soft bell for each note.
 function note(pitch) {
   const c = audio(), at = c.currentTime, g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.3, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0008, at + 1.3); g.connect(c.destination); g.connect(out);

@@ -7,7 +7,8 @@ import { DEFAULTS, PRESETS, tidy, usePreset } from '../site/lib/settings.js';
 import { placeFor, PLACE_NAMES } from '../site/backdrops.js';
 import { SCENES, describeScene, pickScene } from '../site/lib/eras.js';
 import { LOOKS } from '../site/lib/looks.js';
-import { findBeats, RATE } from '../site/lib/beats.js';
+import { findBeats, Tempo, RATE } from '../site/lib/beats.js';
+import { HITS, FIRST, LAST, findHits, playAt } from '../site/lib/hits.js';
 import { planCuts, planShots } from '../site/lib/plan.js';
 import { STYLES } from '../site/lib/more-scenes.js';
 import { lookupSong } from '../site/lib/song.js';
@@ -111,4 +112,23 @@ test('settings survive saving, and wrong ones are put right', () => {
   for (const name of Object.keys(PRESETS)) { const s = usePreset(DEFAULTS, name); assert.deepEqual(tidy(JSON.parse(JSON.stringify(s))), s, name); }
   const odd = tidy({ size: 9999, look: 'nonsense', outlineColour: 'red', copies: '2', titleText: 'x'.repeat(500) });
   assert.deepEqual([odd.size, odd.look, odd.outlineColour, odd.copies, odd.titleText.length], [200, 'scene', DEFAULTS.outlineColour, 2, 60]);
+});
+
+test('the beat of music in the room is followed, and noise is not taken for music', () => {
+  const secs = 26, noise = (loud) => Float32Array.from({ length: secs * RATE }, () => (Math.random() - 0.5) * loud), hear = (y) => { const t = new Tempo(); let first = 0; for (let e = 4; e <= secs; e += 2) if (t.hear(y.subarray(Math.max(0, e - 20) * RATE, e * RATE), e) && !first) first = e; return { bpm: t.bpm, beat: t.beat, first }; };
+  // A drum at 124 beats a minute, with as much noise as a busy room.
+  const y = noise(0.12); for (let b = 0; b * (60 / 124) < secs - 0.2; b++) for (let i = 0, at = Math.round((b * 60 * RATE) / 124); i < 0.15 * RATE; i++) y[at + i] += 0.5 * Math.exp((-25 * i) / RATE) * Math.sin((2 * Math.PI * 90 * i) / RATE);
+  const r = hear(y); assert.ok(Math.abs(r.bpm - 124) < 1, `${r.bpm}`); assert.ok(r.first <= 14, `known after ${r.first} s`);
+  const off = (r.beat * 124) / 60; assert.ok(Math.abs(off - Math.round(off)) < 0.12, `beat at ${off}`);
+  for (let i = 0; i < 3; i++) assert.equal(hear(noise(0.5)).bpm, 0);
+});
+
+test('hits: every year has its songs, each with a real scene, and they can be found by song, singer and decade', () => {
+  assert.equal(FIRST, 1920); assert.equal(LAST, 2024);
+  const ids = new Set(SCENES.map((s) => s.id));
+  for (let y = FIRST; y <= LAST; y++) assert.ok(findHits('', y).length >= (y < 1946 ? 5 : 30), `${y}: ${findHits('', y).length}`);
+  for (const h of HITS) { assert.ok(h.title && h.by && ids.has(h.scene), JSON.stringify(h)); assert.ok(!h.bpm || (h.bpm >= 40 && h.bpm <= 240), JSON.stringify(h)); }
+  assert.equal(new Set(HITS.map((h) => `${h.title}|${h.by}`.toLowerCase())).size, HITS.length, 'no song is in it twice');
+  assert.equal(findHits('waterloo abba', 1990)[0].title, 'Waterloo'); assert.ok(findHits('beyonce', 1990).length > 5); assert.ok(findHits('madonna 80s', 1990).every((h) => h.by === 'Madonna' && h.year < 1990)); assert.equal(findHits('zzzz', 1990).length, 0);
+  for (const u of Object.values(playAt(HITS[0]))) assert.equal(new URL(u).protocol, 'https:');
 });

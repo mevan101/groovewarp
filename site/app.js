@@ -10,6 +10,7 @@ import { open, close, hear, listen, render, cancel, missing, strip, Preview } fr
 import { drawTitle, drawFrame, loadTitle, loadFont, fontOf, smallFont } from './title.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 import { buildControls, buildPresets, buildTabs, buildWardrobe, card, fillRange, itemPicture, naked } from './controls.js';
+import { hitPicker } from './hit-picker.js';
 import { Player } from './player.js';
 import { receive } from './take.js';
 
@@ -18,9 +19,10 @@ const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catc
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 // What was being made last time, if there was anything. Clips are never kept.
 const last = stored('project') || {};
-// `source` is where the music comes from: a free track, the visitor's own file, or tapping along. `at`: the clip on show.
+// `source` is where the music comes from: a free track, the visitor's own file, or a beat without sound, tapped or heard.
+// `hit`: the song that beat belongs to, if it was picked from the list. `at`: the clip on show.
 // `wear`: what everyone wears, then what each person wears instead. `who`: 0 for everyone, or a person's number from 1.
-const state = { videos: [], at: 0, song: null, track: null, picked: false, source: 'track', scene: null, place: 'scene', shape: 'original', busy: false, uploads: 0, tab: 'music', wear: tidyWear(last.wear), who: 0, mix: 0, fx: tidy(last.fx || stored('settings')) };
+const state = { videos: [], at: 0, song: null, track: null, hit: null, picked: false, source: 'track', scene: null, place: 'scene', shape: 'original', busy: false, uploads: 0, tab: 'music', wear: tidyWear(last.wear), who: 0, mix: 0, fx: tidy(last.fx || stored('settings')) };
 // Seconds of work for each second of video, learned from the last one made on this device.
 let pace = Number(stored('speed')) || 2;
 const player = new Player();
@@ -46,7 +48,7 @@ function refresh() {
   $('origOut').textContent = `${$('orig').value}%`;
   $('origWrap').hidden = !state.videos.some((v) => v.hasAudio);
   $('soundWrap').hidden = $('startWrap').hidden = tap;
-  const noMusic = state.source === 'file' ? !state.song && 'Add your song, or pick a free track.' : tap ? !hasTempo && "Tap the song's beat first." : !state.track && 'Pick a track.';
+  const noMusic = state.source === 'file' ? !state.song && 'Add your song, or pick a free track.' : tap ? !hasTempo && (state.hit ? 'Let the page hear the beat first, or tap it.' : "Tap the song's beat first.") : !state.track && 'Pick a track.';
   const need = !state.videos.length ? 'Add a video or photo to start.' : noMusic || '';
   $('make').disabled = !!need || state.busy || state.uploads > 0;
   player.bpm = tap && hasTempo ? bpm : state.source === 'track' ? state.track?.bpm || 120 : player.part?.bpm || 120;
@@ -123,7 +125,7 @@ $('preview').onpointermove = (e) => { if (!drag) return; const r = $('preview').
 $('preview').onpointerup = $('preview').onpointercancel = () => { drag = null; };
 $('preview').addEventListener('wheel', (e) => { if (!movable() || !$('preview').classList.contains('grab')) return; e.preventDefault(); setFx({ size: Math.max(40, Math.min(200, Math.round(state.fx.size - Math.sign(e.deltaY) * 4))) }); }, { passive: false });
 
-const songName = () => (state.source === 'track' && state.track ? [state.track.title, state.track.by] : [$('title').value.trim(), $('artist').value.trim()]).filter(Boolean).join(' by ');
+const songName = () => (state.source === 'tap' && state.hit ? [state.hit.title, state.hit.by] : state.source === 'track' && state.track ? [state.track.title, state.track.by] : [$('title').value.trim(), $('artist').value.trim()]).filter(Boolean).join(' by ');
 function titleMaker() {
   const f = state.fx, year = $('year').value;
   const words = f.titleKind === 'own' ? { main: f.titleText.trim() } : f.titleKind === 'none' ? { main: '' } : { main: year, small: f.titleKind === 'song' ? songName() : '' };
@@ -135,7 +137,7 @@ const frameMaker = (f = state.fx) => (f.frame === 'none' ? null : { key: `${f.fr
 
 // ---- Remembering: undo, redo, and carrying on after the page was closed ----
 const FIELDS = ['seconds', 'cut', 'quality', 'orig', 'sound'];
-const project = () => ({ fx: state.fx, wear: state.wear, mix: state.mix, year: Number($('year').value), scene: state.scene.id, place: PLACE_NAMES.includes(state.place) || ['scene', 'own'].includes(state.place) ? state.place : 'scene', shape: state.shape, track: state.track?.id, picked: state.picked, reveal: $('reveal').checked, ...Object.fromEntries(FIELDS.map((k) => [k, $(k).value])) });
+const project = () => ({ fx: state.fx, wear: state.wear, mix: state.mix, year: Number($('year').value), scene: state.scene.id, place: PLACE_NAMES.includes(state.place) || ['scene', 'own'].includes(state.place) ? state.place : 'scene', shape: state.shape, track: state.track?.id, hit: state.hit && { ...state.hit, bpm: Number($('bpm').value) || 0 }, picked: state.picked, reveal: $('reveal').checked, ...Object.fromEntries(FIELDS.map((k) => [k, $(k).value])) });
 const past = [], ahead = []; let steady = null, keeping = 0, restoring = false;
 // Called after every change. A slider that is still being dragged counts as one change.
 function keep() {
@@ -153,6 +155,9 @@ function restore(p) {
     state.fx = tidy(p.fx); state.wear = tidyWear(p.wear); state.mix = Number(p.mix) || 0; state.picked = !!p.picked; state.place = p.place || 'scene'; state.shape = p.shape || 'original';
     if (p.year >= 1920 && p.year <= 2026) $('year').value = p.year;
     for (const k of FIELDS) if (p[k] != null) { $(k).value = p[k]; if (!$(k).value) $(k).selectedIndex = 0; } $('reveal').checked = p.reveal !== false;
+    const h = p.hit?.title && p.hit.by && p.hit.year ? p.hit : null;
+    if (h) { hits.pick(h); $('title').value = h.title; $('artist').value = h.by; $('bpm').value = h.bpm || ''; useSource('hit'); }
+    else if (state.hit) { hits.clear(); useSource('track'); }
     const t = state.picked && TRACKS.find((x) => x.id === p.track); if (t) useTrack(t);
     for (const i of document.querySelectorAll('[name=shape]')) i.checked = i.value === state.shape; for (const i of document.querySelectorAll('[name=where]')) i.checked = i.value === state.place;
     showScenes(SCENES.some((s) => s.id === p.scene) ? p.scene : undefined); buildWho(); setFx({});
@@ -243,7 +248,7 @@ function showDetails() {
     t.textContent = k; d.textContent = capital(v);
     return [t, d];
   }));
-  const now = Number($('year').value); if (now !== around && !picking) { around = now; showTracks(); }
+  const now = Number($('year').value); if (now !== around && !picking) { around = now; showTracks(); } hits.turn(now);
   // Until someone picks a track, the music follows the dial.
   if (!state.picked) {
     const year = Number($('year').value), near = (t) => Math.abs(t.year - year) + (t.scene === s.id ? -30 : 0) + (t.scene.split('-')[0] === s.id.split('-')[0] ? -8 : 0);
@@ -262,7 +267,7 @@ function useTrack(t) {
 function nowPlaying(note = '') {
   const [a, b] = state.source === 'track' && state.track ? [state.track.title, state.track.by] : state.source === 'file' && state.song ? [$('title').value.trim() || state.song.file.name, $('artist').value.trim()] : ['', ''];
   const strong = document.createElement('b'); strong.textContent = a;
-  $('nowPlaying').replaceChildren(...(note ? [note] : a ? [strong, b ? ` by ${b}` : ''] : state.source === 'tap' ? ['The preview follows the beat you tap'] : ['']));
+  $('nowPlaying').replaceChildren(...(note ? [note] : a ? [strong, b ? ` by ${b}` : ''] : state.source === 'tap' ? [state.hit ? `${state.hit.title} is added later, in the other app` : 'The preview follows the beat you tap'] : ['']));
 }
 // The song as sound, downloading a free track the first time it is needed.
 const fetched = new Map();
@@ -308,9 +313,38 @@ function pickTrack(t) {
   useTrack(t); $('year').value = t.year; $('style').value = $('styleNote').textContent = $('found').textContent = ''; picking = true; showScenes(t.scene); picking = false; startPlaying();
 }
 function useSource(value) {
-  state.source = value; for (const v of ['track', 'file', 'tap']) $(`from-${v}`).hidden = v !== value;
+  // Looking through the hits, the free music goes on until a song is picked.
+  state.source = value === 'hit' ? (hits.hit ? 'tap' : 'track') : value; state.hit = value === 'hit' ? hits.hit : null; hits.hush();
+  for (const v of ['hit', 'track', 'file', 'tap']) $(`from-${v}`).hidden = v !== value;
+  for (const i of document.querySelectorAll('[name=source]')) i.checked = i.value === value;
   stopPlaying(); refresh(); showPreview();
 }
+
+// ---- Hits: the song itself is added later, in an app that pays for it ----
+const setBpm = (n) => { $('bpm').value = Math.min(240, Math.max(40, Math.round(n * 10) / 10)); refresh(); showPreview(); };
+const hits = hitPicker($('from-hit'), {
+  year: Number($('year').value),
+  onBeat: (x) => { setBpm(x.bpm); for (const o of document.querySelectorAll('.beatNow')) o.textContent = ''; },
+  onPick(h) {
+    state.hit = h; state.source = h ? 'tap' : 'track'; stopPlaying();
+    if (h) {
+      state.picked = false; $('bpm').value = h.bpm || ''; $('title').value = h.title; $('artist').value = h.by; $('year').value = h.year; $('style').value = $('styleNote').textContent = $('found').textContent = '';
+      picking = true; showScenes(h.scene); picking = false; setFx({ titleKind: 'song' });
+    }
+    nowPlaying(); refresh();
+  },
+  steps(h, links) {
+    const button = (text, on, className = 'quiet') => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className }); b.onclick = on; return b; }, line = (text, className = '') => Object.assign(document.createElement('p'), { textContent: text, className });
+    const [hear, heard] = hits.listener(), tap = button('Tap it', tapBeat), row = document.createElement('div'), other = document.createElement('div'); row.className = other.className = 'pair'; row.append(hear, tap);
+    other.append(button('I have it as a file', () => useSource('file')), button('Use free music instead', () => useSource('track')));
+    return [
+      [line(h.bpm ? 'Its beat is set. Not right? Play it out loud on another device, and let the page listen.' : 'Play it out loud on another device, and let the page hear its beat.'), line(h.bpm ? `${Math.round(h.bpm)} beats per minute.` : '', 'beatNow'), links, row, heard],
+      [line('Make the video. It is cut on that beat, and has no sound.')],
+      [line('Post it in TikTok or Instagram, and add the song from their own music library. They pay for licences that cover personal posts. A business post needs its own.')],
+      [line('Or go another way:'), other],
+    ];
+  },
+});
 
 // ---- Clips ----
 const clipSay = (text, bad = false) => { say($('dropNote'), text, bad); say($('clipNote'), text, bad); };
@@ -413,14 +447,12 @@ async function findSong() {
 
 const taps = [];
 function tapBeat(e) {
-  const now = e.timeStamp; // when the finger landed, even if the page was busy
+  const now = e.timeStamp, b = e.currentTarget; // when the finger landed, even if the page was busy
   if (taps.length && now - taps.at(-1) > 2000) taps.length = 0;
   taps.push(now);
   if (taps.length > 16) taps.shift();
-  if (taps.length < 4) { $('tap').textContent = 'Keep tapping'; return; }
-  $('bpm').value = Math.min(240, Math.max(40, Math.round((60_000 * (taps.length - 1)) / (now - taps[0]))));
-  $('tap').textContent = `${$('bpm').value}, keep tapping`;
-  refresh();
+  if (taps.length < 4) { b.textContent = 'Keep tapping'; return; }
+  setBpm(Math.round((60_000 * (taps.length - 1)) / (now - taps[0]))); b.textContent = `${$('bpm').value}, keep tapping`;
 }
 
 // ---- Surprise me ----
@@ -457,7 +489,7 @@ async function make() {
     $('player').poster = r.poster ? URL.createObjectURL(r.poster) : ''; $('player').src = $('save').href = URL.createObjectURL(r.file); $('save').download = `groovewarp-${year}.mp4`;
     $('ready').textContent = `Welcome to ${year}`;
     say($('facts'), [`${Math.round(r.duration)} seconds${r.count > 1 ? `, ${many(r.count, 'shot')} cut to the beat` : ''}.`,
-      silent && `It has no sound, and starts on a beat, so start the song ${r.songStart == null ? 'on a strong beat' : `at ${clock(r.songStart)}.${Math.floor((r.songStart % 1) * 10)}`} in the other app.`,
+      silent && `It has no sound, and starts on a beat, so ${state.source === 'tap' && state.hit ? `add “${state.hit.title}” by ${state.hit.by} in TikTok or Instagram, and start it` : 'start the song'} ${r.songStart == null ? 'on a strong beat' : `at ${clock(r.songStart)}.${Math.floor((r.songStart % 1) * 10)}`} in the other app.`,
       place && !r.placed && 'Nobody was close enough to the camera to move, so it keeps its own background.'].filter(Boolean).join(' '));
     $('credit').hidden = !track; $('credit').textContent = track ? `Music: ${track.title} by ${track.by}, ${LICENCES[track.licence]}.${track.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}` : '';
     const mine = new File([r.file], `groovewarp-${year}.mp4`, { type: 'video/mp4' }); $('share').hidden = !navigator.canShare?.({ files: [mine] });
@@ -480,7 +512,7 @@ $('ticks').replaceChildren(...[1920, 1940, 1960, 1980, 2000, 2020].map((y) => {
   return t;
 }));
 seg($('shapes'), 'shape', { original: 'As filmed', tall: 'Tall', square: 'Square', wide: 'Wide' }, (v) => { state.shape = v; showPreview(); keep(); });
-seg($('sources'), 'source', { track: 'Free music', file: 'My song', tap: 'Tap a beat' }, useSource);
+seg($('sources'), 'source', { hit: 'Hits', track: 'Free music', file: 'My song', tap: 'Beat' }, useSource); $('hearing').append(...hits.listener()); hits.show();
 // On a phone the controls sit under the preview, so opening a tab also brings it into view.
 const panel = document.querySelector('.panel'), phone = matchMedia('(max-width: 980px)');
 new ResizeObserver(() => document.documentElement.style.setProperty('--screen', `${$('previewWrap').offsetHeight}px`)).observe($('previewWrap'));

@@ -36,7 +36,8 @@ export function drawTitle(w, h, { main, small = '', font, colour = '#fff8e7', si
     g.fillStyle = colour; g.fillText(text, x, yy); g.restore();
   };
   if (split2) { put(rows[0], (w * x0) / 2, h * 0.5 + big * 0.33, big); put(rows[1], (w * (1 + x1)) / 2, h * 0.5 + big * 0.33, big); y = h * 0.5 + big * 0.33 + lead; } else for (const r of rows) { put(r, cx, y, big); y += lead; }
-  if (small) { let s = Math.min(w, h) * 0.066 * size * k ** 0.5; set(s); s *= Math.min(1, (w * (beside ? room[0] : 0.86)) / g.measureText(small).width); put(small, split2 ? w / 2 : cx, split2 ? h * (0.93 - inset) : y - lead + big * 0.2 + s * 1.25, s); }
+  // Some letterings have such narrow gaps that words run together.
+  if (small) { let s = Math.min(w, h) * 0.066 * size * k ** 0.5; set(s); small = small.replace(/ /g, ' '.repeat(Math.max(1, Math.min(4, Math.round((s * 0.38) / (g.measureText(' ').width || s)))))); s *= Math.min(1, (w * (beside ? room[0] : 0.86)) / g.measureText(small).width); put(small, split2 ? w / 2 : cx, split2 ? h * (0.93 - inset) : y - lead + big * 0.2 + s * 1.25, s); }
   return c;
 }
 

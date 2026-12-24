@@ -89,7 +89,7 @@ nav a[aria-current] { border-color: var(--lamp); }
 .seg label:has(:checked) { background: var(--text); color: var(--bg); }
 .seg label:has(:focus-visible) { outline: 2px solid var(--lamp); outline-offset: -3px; }
 .seg.wide { display: flex; }
-.seg.wide label { flex: 1; text-align: center; }
+.seg.wide label { flex: 1 1 auto; text-align: center; padding-inline: 6px; white-space: nowrap; }
 
 .time { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; }
 #yearOut { font: clamp(46px, 5vw, 74px)/1 var(--year), sans-serif; color: var(--lamp); min-width: 2.45em; }
@@ -163,11 +163,21 @@ nav a[aria-current] { border-color: var(--lamp); }
 .tracks { list-style: none; margin: 0; padding: 0; display: grid; }
 .tracks li { border-top: 1px solid var(--line); }
 .tracks button { display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; width: 100%; text-align: left; white-space: normal; background: none; color: var(--text); border: 0; border-radius: 8px; padding: 9px 8px; font-weight: 600; }
+.tracks button, .hit button { scroll-margin-block: calc(var(--screen, 0px) + 80px) 130px; }
 .tracks button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .tracks button i { grid-row: 1 / 3; align-self: center; font: 21px/1 Shrikhand; color: var(--lamp); }
 .tracks button small { font-size: 14px; font-weight: 400; color: var(--soft); }
 .tracks button[aria-pressed=true] { background: color-mix(in srgb, var(--lamp) 20%, transparent); }
 .none { color: var(--soft); padding: 12px 0; }
+.hit { display: grid; gap: 10px; padding: 16px; border: 2px solid var(--lamp); border-radius: 12px; scroll-margin-top: calc(var(--screen, 0px) + 70px); }
+.hit h2 { font: 26px/1.15 var(--small, Inter), sans-serif; color: var(--lamp); }
+.hit ol { margin: 0; padding-left: 20px; display: grid; gap: 14px; }
+.hit li { padding-left: 4px; } .hit li > * + * { margin-top: 8px; } .hit p:empty { display: none; }
+.hit .links { color: var(--soft); } .hit button { margin-top: 0; }
+.beatNow { font-weight: 700; }
+#hearing { display: grid; gap: 8px; }
+.years { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; } .years input { grid-column: 1 / -1; }
+.years output { font: 21px/1 Shrikhand; color: var(--lamp); }
 .lookup { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .lookup button, .lookup p { grid-column: 1 / -1; }
 .nosong p { color: var(--soft); }

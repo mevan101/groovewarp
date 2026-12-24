@@ -53,7 +53,8 @@
     <div class="pages">
       <div class="page" id="page-music" data-tab="Music">
         <span class="seg wide" role="radiogroup" aria-label="Where the music comes from" id="sources"></span>
-        <div id="from-track">
+        <div id="from-hit"></div>
+        <div id="from-track" hidden>
           <label class="find">Find free music<input id="trackFind" type="search" placeholder="Jazz, disco, lo-fi, 1964" autocomplete="off"></label>
           <ul class="tracks" id="tracks"></ul>
         </div>
@@ -67,8 +68,9 @@
           </form>
         </div>
         <div id="from-tap" hidden class="nosong">
-          <p>Play the song anywhere and tap along. The video is made silent and on the beat, so you can add the song later in TikTok or Instagram.</p>
+          <p>Play any song and tap along, or let the page listen. The video is made silent and on the beat, so you can add the song later in TikTok or Instagram.</p>
           <button type="button" id="tap">Tap the beat</button>
+          <div id="hearing"></div>
           <label>Beats per minute<input id="bpm" type="number" min="40" max="240" step="0.1" inputmode="decimal"></label>
         </div>
       </div>
