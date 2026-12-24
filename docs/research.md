@@ -72,7 +72,7 @@ ML Kit is for Android and iOS apps, so it only matters if there is a phone app l
   That covers early Louis Armstrong and Bessie Smith: a ready-made library for the 1920s scenes. Other countries differ.
 - The [Internet Archive](https://blog.archive.org/public-domain-day-2026/) holds many of them.
 - Jamendo's free API is reported as non-commercial only.
-- The [CC0-1.0-Music collection](https://github.com/SoundSafari/CC0-1.0-Music) gathers tracks from FreePD and the Free Music Archive. The site's 50 tracks come from there.
+- The [CC0-1.0-Music collection](https://github.com/SoundSafari/CC0-1.0-Music) gathers tracks from FreePD and the Free Music Archive. 50 of the site's tracks come from there.
   Some of its files carry a non-commercial tag inside, so each track's own tags were read and those were left out.
 
 ## Hits, without breaking the law
@@ -85,9 +85,13 @@ a licence from them. This is what was checked, not legal advice:
 - **Apple's 30-second previews** are there [to promote its store, not for entertainment](https://performance-partners.apple.com/search-api).
 - **Spotify** [doesn't allow its music to be matched to pictures](https://developer.spotify.com/policy). A **YouTube** player has to [stay visible](https://developers.google.com/youtube/terms/required-minimum-functionality) and can't go into a video.
 - **TikTok and Instagram** pay for music libraries that cover personal posts. [Business posts need music cleared for that](https://ads.tiktok.com/help/article/commercial-music-library).
-- Titles, names and years are facts, so a list of hits is fine.
+- **Old records** are the exception. In the United States, recordings from 1925 and earlier and songs from 1930 and earlier
+  [are in the public domain](https://web.law.duke.edu/cspd/publicdomainday/2026/). So 31 real hits from 1920 to 1925 play on the site. Most come from the Library of Congress's
+  [National Jukebox](https://archive.org/details/loc-jukebox-37810-whispering), where each is marked public domain. Copies that didn't say where they came from were left out, because they could be from a modern restored album. Other countries can have longer terms.
+- Titles, names and years are facts, so a list of hits is fine. The list started by hand and was then checked against the year-end charts and "in music" pages on Wikipedia.
+  It keeps no rankings, and each year's songs are not in chart order.
 
-So the site knows about hits but never holds one. A visitor picks a hit, which sets the year and the scene, and plays it
+So the site knows about later hits but never holds one. A visitor picks a hit, which sets the year and the scene, and plays it
 on their own phone or speaker. The page measures its beat through the microphone, cuts the video on it and saves the video
 without sound. The visitor adds the real song in the app they post in.
 

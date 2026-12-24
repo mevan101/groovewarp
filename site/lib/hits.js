@@ -1,11 +1,15 @@
 // Big songs of every year: only facts about them. The recordings belong to their makers and are not on this site.
 import { LIST } from './hit-list.js';
+import { TRACKS } from './music.js';
 
 // One line for each year: title ~ who ~ scene ~ beats per minute, if known.
 export const HITS = LIST.trim().split('\n').flatMap((line) => line.slice(5).split('|').map((x) => { const [title, by, scene, bpm] = x.split('~'); return { title, by, scene, year: Number(line.slice(0, 4)), bpm: Number(bpm) || 0 }; }));
 export const FIRST = HITS[0].year, LAST = HITS.at(-1).year;
 
 const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’.]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// A record from 1925 or earlier is free in the United States, and some of those play right here.
+const OLD = new Map(TRACKS.filter((t) => t.licence === 'pd' && t.year <= 1925).map((t) => [plain(t.title), t]));
+export function freeRecord(h) { const track = h.year <= 1926 && OLD.get(plain(h.title)); return track ? { track, same: plain(track.by).includes(plain(h.by)) } : null; }
 let index = null;
 // The hits of a year, or whatever matches the words: a title, a singer, a year or a decade such as "80s".
 export function findHits(text, year, most = 60) {

@@ -6,8 +6,8 @@ Take your videos and photos back to the time of a song. Pick a song, and Groovew
 the scene it belonged to (disco, punk, golden-age hip-hop and so on), dresses the people for it, puts them in a place from that time, cuts on the beat and makes it look like it was filmed back then.
 
 - Hats, glasses, jewellery and moustaches from the 1920s to today, as 3D models that follow every face. Each person can wear something else
-- Over 3,200 hits from 1920 to 2024 to pick by year, song or singer, with 30 or more for every year since 1946. A hit sets the year and the scene, the page hears its beat while you play it, and you add the real song in TikTok or Instagram. No recording is copied
-- 50 free tracks from the 1920s to today are built in, all public domain, CC0 or free with credit. You can also use your own song
+- Over 6,000 hits from 1920 to 2024 to pick by year, song or singer, with 30 or more for every year, 40 or more since 1946 and 50 or more since 1956. A hit sets the year and the scene, the page hears its beat while you play it, and you add the real song in TikTok or Instagram. No recording is copied
+- 81 free tracks from the 1920s to today are built in, all public domain, CC0 or free with credit. Among them are 31 real hits from 1920 to 1925, by Bessie Smith, Fanny Brice, Paul Whiteman, George Gershwin and others, which are old enough to be free in the United States. You can also use your own song
 - 24 places, from a jazz cellar to a festival, each a 3D set built for this site, with lights that change on the beat. Or use your own picture
 - 185 scenes and 231 music styles to pick from, from tango and qawwali to grime and amapiano
 - Clips and photos together, in any order, each trimmed, doubled or removed
@@ -97,6 +97,6 @@ makes real videos in Chromium and needs Playwright.
 - Videos are 60 seconds at most, and the song should keep a steady tempo.
 - The song databases are sometimes busy, and some songs come back with a reissue date. The year can be set by hand.
 - The scenes cover many countries but describe each in broad strokes.
-- The list of hits was put together by hand, leans towards music in English, and is not an official chart. A few years can be off by one, because a song came out late in one year and was a hit in the next.
+- The list of hits was put together by hand and then checked and filled with the songs named in published year-end charts. It leans towards music in English, and is not an official chart. A few years can be off by one, because a song came out late in one year and was a hit in the next.
 - Hearing the beat takes about 6 to 20 seconds. It works best with a clear drum, and can land on half or double speed.
 - Before a public launch: terms, a contact address, and advice on music rights.

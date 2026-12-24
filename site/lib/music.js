@@ -1,15 +1,48 @@
-// Free music that comes with the site: one lively minute of each track. All of it is public domain, dedicated to the
+// Free music that comes with the site: one lively minute of each track, among them real hits of 1920 to 1925, which
+// are old enough to be free in the United States. All of it is public domain, dedicated to the
 // public domain by its makers (CC0), or free to use with credit (CC BY 4.0). See music/CREDITS.md.
 // id | title | who | what it is | the year it takes you to | scene | beats per minute | licence
 export const TRACKS = `
 aint-got-nobody|I Ain't Got Nobody|Marion Harris|Cabaret song, recorded about 1917|1920|cabaret-20s|82|pd
 frogs-legs-rag|Frogs Legs Rag|Kevin MacLeod|Ragtime piano|1920|jazz-20s|97|cc0
 the-entertainer|The Entertainer|Kevin MacLeod|Ragtime piano|1920|cabaret-20s|104|cc0
+whispering|Whispering|Paul Whiteman and His Ambassador Orchestra|Dance band hit, recorded 1920|1920|jazz-20s|97|pd
+wang-wang-blues|Wang Wang Blues|Paul Whiteman and His Ambassador Orchestra|Dance band hit, recorded 1920|1920|jazz-20s|158|pd
+avalon|Avalon|Charles Harrison|Love song, recorded 1920|1920|cabaret-20s|86|pd
 nobody-blues|I Don't Want Nobody Blues|Edith Wilson and Johnny Dunn's Original Jazz Hounds|Blues song, recorded 1921|1921|blues-20s|139|pd
+silver-lining|Look for the Silver Lining|Charles Harrison and Elsie Baker|Show song, recorded 1921|1921|cabaret-20s|124|pd
+april-showers|April Showers|Paul Whiteman and His Orchestra|Dance band hit, recorded 1921|1921|jazz-20s|93|pd
+second-hand-rose|Second Hand Rose|Fanny Brice|Comedy song, recorded 1921|1921|cabaret-20s|110|pd
+my-man|My Man|Fanny Brice|Torch song, recorded 1921|1921|cabaret-20s|106|pd
 sugar-blues|Sugar Blues|Leona Williams and Her Dixie Band|Dixieland, recorded 1922|1922|jazz-20s|141|pd
+three-oclock|Three O'Clock in the Morning|Paul Whiteman and His Orchestra|Waltz, recorded 1922|1922|cabaret-20s|140|pd
+stumbling|Stumbling|Paul Whiteman and His Orchestra|Foxtrot, recorded 1922|1922|jazz-20s|92|pd
+carolina|Carolina in the Morning|Van and Schenck|Harmony singing, recorded 1922|1922|cabaret-20s|80|pd
+toot-toot-tootsie|Toot, Toot, Tootsie|Benson Orchestra of Chicago|Dance band hit, recorded 1922|1922|jazz-20s|102|pd
+way-down-yonder|Way Down Yonder in New Orleans|The Georgians|Hot jazz, recorded 1922|1922|jazz-20s|80|pd
+chicago|Chicago|Paul Whiteman and His Orchestra|Dance band hit, recorded 1922|1922|jazz-20s|120|pd
 snake-rag|Snake Rag|King Oliver's Creole Jazz Band|Early jazz, recorded 1923|1923|jazz-20s|107|pd
+down-hearted-blues|Down Hearted Blues|Bessie Smith|Blues hit, recorded 1923|1923|blues-20s|80|pd
+swingin-down-the-lane|Swingin' Down the Lane|The Columbians|Foxtrot, recorded 1923|1923|jazz-20s|80|pd
+no-bananas|Yes! We Have No Bananas|Lanin's Orchestra|Novelty hit, recorded 1923|1923|jazz-20s|105|pd
+tiger-rag|Tiger Rag|Ted Lewis Jazz Band|Hot jazz, recorded 1923|1923|jazz-20s|111|pd
+farewell-blues|Farewell Blues|The Georgians|Hot jazz, recorded 1923|1923|jazz-20s|133|pd
+linger-awhile|Linger Awhile|Paul Whiteman and His Orchestra|Dance band hit, recorded 1923|1923|jazz-20s|100|pd
+it-had-to-be-you|It Had to Be You|California Ramblers|Dance band hit, recorded 1924|1924|jazz-20s|80|pd
+california-here-i-come|California, Here I Come|Paul Whiteman and His Orchestra|Dance band hit, recorded 1924|1924|jazz-20s|100|pd
+rhapsody-in-blue|Rhapsody in Blue|George Gershwin with Paul Whiteman's Orchestra|The first recording, 1924|1924|jazz-20s|85|pd
+somebody-loves-me|Somebody Loves Me|Paul Whiteman and His Orchestra|Dance band hit, recorded 1924|1924|jazz-20s|112|pd
+tea-for-two|Tea for Two|Benson Orchestra of Chicago|Dance band hit, recorded 1924|1924|jazz-20s|109|pd
+copenhagen|Copenhagen|The Wolverine Orchestra|Hot jazz, recorded 1924|1924|jazz-20s|114|pd
+fascinating-rhythm|Fascinating Rhythm|Cliff Edwards|Ukulele song, recorded 1924|1924|cabaret-20s|78|pd
+old-97|Wreck of the Old 97|Vernon Dalhart|Country's first big hit, recorded 1924|1924|blues-20s|79|pd
+lady-be-good|Oh, Lady Be Good!|Paul Whiteman and His Orchestra|Dance band hit, recorded 1924|1925|jazz-20s|104|pd
+prisoners-song|The Prisoner's Song|Vernon Dalhart|Country song, recorded about 1925|1925|blues-20s|78|pd
+everybody-loves-my-baby|Everybody Loves My Baby|George Olsen and His Music|Dance band hit, recorded 1925|1925|jazz-20s|79|pd
+charleston|Charleston|Golden Gate Orchestra|The dance everybody did, recorded 1925|1925|jazz-20s|100|pd
 night-in-venice|Night in Venice|Kevin MacLeod|Old café music|1934|hotclub-30s|115|cc0
 hillbilly-swing|Hillbilly Swing|Kevin MacLeod|Western swing|1938|western-30s|145|cc0
+walk-that-dog|Walk That Dog|U.S. Army Blues|Big band swing, live|1938|swing-30s|126|pd
 swingin-richards|Swingin' Richards|HoliznaCC0|Swing|1942|bigband-40s|95|cc0
 bebop-for-joey|BeBop for Joey|Kevin MacLeod|Bebop|1948|bebop-40s|90|cc0
 city-blues|City Blues|HoliznaCC0|Blues|1955|blues-50s|120|cc0
@@ -17,7 +50,6 @@ downtown-boogie|Downtown Boogie|Bryan Teoh|Boogie|1956|doowop-50s|105|cc0
 rock-n-roll|Rock n' Roll|HoliznaCC0|Rock and roll|1957|rocknroll-50s|114|cc0
 pina-colada|Pina Colada|Alexander Nakarada|Tropical lounge|1958|exotica-50s|120|by
 bass-meant-jazz|Bass Meant Jazz|Kevin MacLeod|Jazz|1959|jazz-50s|93|cc0
-walk-that-dog|Walk That Dog|U.S. Army Blues|Big band swing, live|1938|swing-30s|126|pd
 martini-sunset|Martini Sunset|Kevin MacLeod|Cocktail lounge|1963|lounge-60s|140|cc0
 ghost-surf-rock|Ghost Surf Rock|Loyalty Freak Music|Surf rock|1964|surf-60s|120|cc0
 power-in-the-blood|Power in the Blood|HoliznaCC0|Folk hymn|1965|gospel-60s|137|cc0

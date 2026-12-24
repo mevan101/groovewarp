@@ -412,6 +412,7 @@ const hits = hitPicker($('from-hit'), {
   onPick(h) { state.ear = null; if (!h) return; quiet(); if (h.bpm) state.bpm = h.bpm; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
   onBeat(x) { if (player) quiet(); state.ear = { bpm: x.bpm, beat: x.beat }; state.bpm = x.bpm; },
   onQuiet() { state.ear = null; },
+  onFree(t) { document.querySelector('[name=source][value=track]').click(); $('track').value = t.id; $('track').onchange(); },
   steps(h, links) {
     const line = (text) => Object.assign(document.createElement('p'), { textContent: text });
     return [

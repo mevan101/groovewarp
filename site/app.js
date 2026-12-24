@@ -267,7 +267,7 @@ function useTrack(t) {
 function nowPlaying(note = '') {
   const [a, b] = state.source === 'track' && state.track ? [state.track.title, state.track.by] : state.source === 'file' && state.song ? [$('title').value.trim() || state.song.file.name, $('artist').value.trim()] : ['', ''];
   const strong = document.createElement('b'); strong.textContent = a;
-  $('nowPlaying').replaceChildren(...(note ? [note] : a ? [strong, b ? ` by ${b}` : ''] : state.source === 'tap' ? [state.hit ? `${state.hit.title} is added later, in the other app` : 'The preview follows the beat you tap'] : ['']));
+  $('nowPlaying').replaceChildren(...(note ? [note] : a ? [strong, b ? ` by ${b}` : ''] : state.source === 'tap' ? [state.hit ? hits.free ? 'The real record can play here' : `${state.hit.title} is added later, in the other app` : 'The preview follows the beat you tap'] : ['']));
 }
 // The song as sound, downloading a free track the first time it is needed.
 const fetched = new Map();
@@ -333,6 +333,7 @@ const hits = hitPicker($('from-hit'), {
     }
     nowPlaying(); refresh();
   },
+  onFree(t) { useSource('track'); pickTrack(t); $('tracks').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); },
   steps(h, links) {
     const button = (text, on, className = 'quiet') => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className }); b.onclick = on; return b; }, line = (text, className = '') => Object.assign(document.createElement('p'), { textContent: text, className });
     const [hear, heard] = hits.listener(), tap = button('Tap it', tapBeat), row = document.createElement('div'), other = document.createElement('div'); row.className = other.className = 'pair'; row.append(hear, tap);

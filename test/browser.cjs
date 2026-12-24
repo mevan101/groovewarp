@@ -160,6 +160,14 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.match(await page.textContent('#credit'), /Still Pickin by Kevin MacLeod, public domain/);
       assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
     },
+    async 'a hit from 1922 is the real record, and plays right away on both pages'() {
+      const [page, seen] = await open(); const pick = async () => { await page.fill('#from-hit input[type=search]', 'carolina in the morning'); await page.waitForFunction(() => document.querySelectorAll('#from-hit .tracks button').length === 1); await page.click('#from-hit .tracks button'); await page.click('.hit button:has-text("Play the real record here")'); };
+      await pick(); await page.waitForFunction(() => /Carolina in the Morning by Van and Schenck/.test(document.querySelector('#nowPlaying').textContent), null, { timeout: 20_000 });
+      assert.equal(await page.textContent('#play'), 'Stop'); assert.equal(await page.inputValue('#year'), '1922'); assert.ok(await page.isVisible('#tracks')); await page.click('#play');
+      await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4')); await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
+      await tab(page, 'music'); await pick(); await page.waitForFunction(() => /Playing Carolina in the Morning by Van and Schenck, \d+ beats/.test(document.querySelector('#songNote').textContent), null, { timeout: 30_000 });
+      assert.equal(await page.inputValue('#track'), 'carolina'); assert.match(await page.inputValue('#era'), /20s$/); assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
+    },
     async 'a tap before the page is ready is not lost'() {
       const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
       await page.route('**/app.js', async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue(); });

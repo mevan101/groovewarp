@@ -8,7 +8,7 @@ import { placeFor, PLACE_NAMES } from '../site/backdrops.js';
 import { SCENES, describeScene, pickScene } from '../site/lib/eras.js';
 import { LOOKS } from '../site/lib/looks.js';
 import { findBeats, Tempo, RATE } from '../site/lib/beats.js';
-import { HITS, FIRST, LAST, findHits, playAt } from '../site/lib/hits.js';
+import { HITS, FIRST, LAST, findHits, freeRecord, playAt } from '../site/lib/hits.js';
 import { planCuts, planShots } from '../site/lib/plan.js';
 import { STYLES } from '../site/lib/more-scenes.js';
 import { lookupSong } from '../site/lib/song.js';
@@ -92,7 +92,7 @@ test('cuts keep the length, stay in order and cover the source', () => {
 
 test('every free track names a real scene from its time, a licence and a credit, and its file is there', () => {
   const credits = readFileSync(new URL('../site/music/CREDITS.md', import.meta.url), 'utf8');
-  assert.ok(TRACKS.length >= 50);
+  assert.ok(TRACKS.length >= 80);
   for (const t of TRACKS) {
     const s = SCENES.find((x) => x.id === t.scene);
     assert.ok(s, `${t.id}: ${t.scene}`); assert.equal(s.decade, Math.floor(t.year / 10) * 10, t.id);
@@ -130,5 +130,9 @@ test('hits: every year has its songs, each with a real scene, and they can be fo
   for (const h of HITS) { assert.ok(h.title && h.by && ids.has(h.scene), JSON.stringify(h)); assert.ok(!h.bpm || (h.bpm >= 40 && h.bpm <= 240), JSON.stringify(h)); }
   assert.equal(new Set(HITS.map((h) => `${h.title}|${h.by}`.toLowerCase())).size, HITS.length, 'no song is in it twice');
   assert.equal(findHits('waterloo abba', 1990)[0].title, 'Waterloo'); assert.ok(findHits('beyonce', 1990).length > 5); assert.ok(findHits('madonna 80s', 1990).every((h) => h.by === 'Madonna' && h.year < 1990)); assert.equal(findHits('zzzz', 1990).length, 0);
+  // Records from 1925 and earlier can play right here. Later songs never can, not even under the same title.
+  assert.deepEqual(TRACKS.filter((t) => t.licence === 'pd' && t.year <= 1925 && !HITS.some((h) => freeRecord(h)?.track === t)).map((t) => t.id), []);
+  assert.equal(freeRecord(findHits('carolina in the morning', 1990)[0]).track.id, 'carolina'); assert.equal(freeRecord({ title: 'Avalon', by: 'Al Jolson', year: 1920 }).same, false);
+  assert.ok(HITS.every((h) => h.year <= 1926 || !freeRecord(h))); assert.equal(freeRecord({ title: 'Avalon', by: 'Roxy Music', year: 1982 }), null);
   for (const u of Object.values(playAt(HITS[0]))) assert.equal(new URL(u).protocol, 'https:');
 });
