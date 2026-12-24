@@ -228,7 +228,7 @@ async function watch() {
   for (;;) {
     if (document.hidden || video.readyState < 2) { await new Promise((r) => setTimeout(r, 120)); continue; }
     film(cam);
-    try { found = await track(cam, state.fx.face !== 'none' || state.fx.mouth !== 'none' || worn.length > 0 || state.mode === 'hero' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
+    try { found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
     shapes = found.hands.map(shapeOf); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
     seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); putOn(seen); stage.people(outline, true, 0.1); seenAt = fresh;
@@ -295,7 +295,10 @@ function fill(on) {
   const d = document, el = d.documentElement; if (on) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); else if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen)?.call(d)?.catch?.(() => {});
 }
 $('full').onclick = () => fill(!document.body.classList.contains('full'));
-for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) fill(false); });
+for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => {
+  // Going full screen takes the browser a moment. Whoever changed their mind in between is brought back.
+  const on = !!(document.fullscreenElement || document.webkitFullscreenElement); if (!on || !document.body.classList.contains('full')) fill(false);
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('full')) fill(false); if (e.key === 'f' && track && !e.target.closest?.('input, select, textarea')) $('full').click(); });
 // On the whole screen the buttons go away when nobody touches anything.
 let resting = 0; const wake = () => { document.body.classList.remove('rest'); clearTimeout(resting); resting = setTimeout(() => document.body.classList.add('rest'), 4000); };

@@ -7,21 +7,29 @@ float lum(vec3 c) { return dot(c, GREY); }
 `;
 // Sharpens what the finder says (a coarse map) along the edges of the picture it looked at, and mixes in the map before, against flicker.
 const REFINE = HEAD + `
-uniform sampler2D kinds, shot, before; uniform vec3 oldX, oldY; uniform float keep; uniform vec2 dots;
+uniform sampler2D kinds, shot, before, other; uniform vec3 oldX, oldY; uniform float keep; uniform vec2 dots;
 void main() {
   vec2 q = vec2(uv.x, 1. - uv.y); vec3 me = textureLod(shot, q, 0.).rgb; vec4 sum = vec4(0.); float all = 0.;
   for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
     vec2 d = vec2(x, y), s = q + d * .8 / dots; vec3 c = textureLod(shot, s, 1.).rgb - me; float w = exp(-dot(c, c) * 90. - dot(d, d) * .14); sum += w * texture(kinds, s); all += w;
   }
   sum /= all; vec2 b = vec2(dot(oldX, vec3(q, 1.)), dot(oldY, vec3(q, 1.))); vec2 e = step(vec2(0.), b) * step(b, vec2(1.));
-  o = mix(sum, texture(before, vec2(b.x, 1. - b.y)), keep * e.x * e.y);
+  // Where somebody stood before, there is nothing to mix in: the new look counts at once.
+  b.y = 1. - b.y; vec4 old = texture(before, b); o = mix(sum, old, keep * e.x * e.y * clamp(dot(old, vec4(1.)) + dot(texture(other, b), vec4(1.)), 0., 1.));
+}`;
+// What the room is like behind the people, remembered from when they stood somewhere else.
+const REMEMBER = HEAD + `
+uniform sampler2D now, nowA, nowB, was; uniform vec3 oldX, oldY; uniform float trust;
+void main() {
+  vec2 q = vec2(uv.x, 1. - uv.y), b = vec2(dot(oldX, vec3(q, 1.)), dot(oldY, vec3(q, 1.))), e = step(vec2(0.), b) * step(b, vec2(1.));
+  float seen = dot(texture(nowA, uv), vec4(1.)) + dot(texture(nowB, uv), vec4(1.)); o = texture(now, uv) + texture(was, vec2(b.x, 1. - b.y)) * clamp(1. - seen, 0., 1.) * trust * e.x * e.y;
 }`;
 // The room without the people: what is behind them is filled in from around them, coarser the further in.
 const EMPTY = HEAD + `
 uniform sampler2D frame, mask; uniform float has;
 void main() { vec2 q = vec2(uv.x, 1. - uv.y); float m = 0.; for (int i = 0; i < 8; i++) { float a = float(i) * .7854; m = max(m, textureLod(mask, vec2(q.x, 1. - q.y) + vec2(cos(a), sin(a)) * .012, 1.).r); } float w = (1. - smoothstep(.06, .3, m) * has) * .996 + .004; o = vec4(textureLod(frame, q, 1.).rgb * w, w); }`;
 const MAKE = HEAD + `
-uniform sampler2D frame, plate, mask, kindsA, kindsB, place0, place1; uniform vec3 toX, toY, mapX, mapY, lamp, deep; uniform vec2 lines, size; uniform float swap, pulse, amount, known, time, whole;
+uniform sampler2D frame, plate, mask, kindsA, kindsB, pastA, pastB, place0, place1; uniform vec3 toX, toY, mapX, mapY, lamp, deep; uniform vec2 lines, size; uniform float swap, pulse, amount, known, time, whole;
 vec3 place(vec2 q, float lod) { return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
 float fold(float v, float a, float b) { float t = mod((v - a) / (b - a), 2.); return a + (b - a) * (1. - abs(1. - t)); }
 vec3 bare(vec2 q, float lod) { vec4 c = textureLod(plate, vec2(q.x, 1. - q.y), lod); return c.rgb / c.a; }
@@ -35,8 +43,12 @@ void main() {
   // A new room altogether: only the place, but it stays put when the camera turns.
   if (whole > 0.) { o = vec4(place(vec2(fold(s.x, 0., 1.), fold(s.y, 0., 1.)), 0.), 1.); return; }
   float who = clamp(1. - dot(A, vec4(1.)) - dot(B, vec4(1.)), 0., 1.);
-  // Where somebody stood a moment ago the room carries on. What the outline misses next to them stays theirs.
-  float gone = who * (1. - smoothstep(.02, .2, textureLod(mask, vec2(q.x, 1. - q.y), 5.).r)); vec4 a4 = textureLod(kindsA, m, 5.), b4 = textureLod(kindsB, m, 5.); float n4 = gone / (dot(a4, vec4(1.)) + dot(b4, vec4(1.)) + .001); A += a4 * n4; B += b4 * n4; who -= gone;
+  // Where somebody stood a moment ago the room carries on, the way it was remembered or else the way it mostly is around there.
+  // What the outline misses next to them stays theirs, unless it looks just like the room.
+  float gone = who * (1. - smoothstep(.02, .2, textureLod(mask, vec2(q.x, 1. - q.y), 5.).r) * smoothstep(.07, .2, length(textureLod(frame, q, 1.).rgb - bare(q, 3.))));
+  vec4 a4 = textureLod(kindsA, m, 5.), b4 = textureLod(kindsB, m, 5.), a5 = texture(pastA, m), b5 = texture(pastB, m); a4 *= a4 * a4; b4 *= b4 * b4;
+  float n4 = dot(a4, vec4(1.)) + dot(b4, vec4(1.)) + .00001, n5 = dot(a5, vec4(1.)) + dot(b5, vec4(1.)), sure = smoothstep(.3, .7, n5); n5 += .001;
+  A += gone * mix(a4 / n4, a5 / n5, sure); B += gone * mix(b4 / n4, b5 / n5, sure); who -= gone;
   // Until the finder has had its first look, everything only gets the light of the place.
   A *= known; B.x = mix(1., B.x, known); B.yzw *= known; who *= known; glowB *= known;
   vec3 real = textureLod(frame, q, 0.).rgb; float open1 = textureLod(plate, vec2(q.x, 1. - q.y), 1.).a; vec3 mean = bare(q, 5.);
@@ -64,14 +76,14 @@ void main() {
 
 export class Makeover {
   constructor(stage) {
-    this.stage = stage; [this.pRefine, this.pEmpty, this.pMake] = [REFINE, EMPTY, MAKE].map((s) => stage.program(s));
+    this.stage = stage; [this.pRefine, this.pEmpty, this.pMake, this.pRemember] = [REFINE, EMPTY, MAKE, REMEMBER].map((s) => stage.program(s));
     this.raw = [stage.texture(), stage.texture()]; this.shot = stage.texture(); this.maps = null; this.known = 0;
   }
   sizes(W, H) {
     const { stage: s } = this, k = Math.min(1, 1280 / Math.max(W, H)), size = [Math.round(W * k), Math.round(H * k)];
-    if (this.size?.join() === size.join()) return; if (this.size) s.drop([...this.maps.flat(), this.plate, this.made]);
+    if (this.size?.join() === size.join()) return; if (this.size) s.drop([...this.maps.flat(), ...this.past.flat(), this.plate, this.made]);
     const m = 512 / Math.max(W, H), [w, h] = [Math.round(W * m), Math.round(H * m)]; this.size = size; this.known = 0;
-    this.maps = [0, 1].map(() => [s.target(w, h, true), s.target(w, h, true)]); this.plate = s.target(w, h, true); this.made = s.target(...size, true);
+    this.maps = [0, 1].map(() => [s.target(w, h, true), s.target(w, h, true)]); this.past = [0, 1].map(() => [s.target(w >> 1, h >> 1), s.target(w >> 1, h >> 1)]); this.plate = s.target(w, h, true); this.made = s.target(...size, true);
   }
   // A new look at the room: { w, h, kinds }, the picture it was made from, and how that picture lies over the one before (see `between`).
   learn(map, picture, old, keep, W = picture.width, H = picture.height) {
@@ -81,8 +93,9 @@ export class Makeover {
       for (let i = 0, k = n * 4; i < part.length; i += 4, k += 8) { part[i] = map.kinds[k]; part[i + 1] = map.kinds[k + 1]; part[i + 2] = map.kinds[k + 2]; part[i + 3] = map.kinds[k + 3]; }
       g.bindTexture(g.TEXTURE_2D, this.raw[n]); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, map.w, map.h, 0, g.RGBA, g.UNSIGNED_BYTE, part);
     }
-    s.load(this.shot, picture, true); this.maps.reverse();
-    for (const n of [0, 1]) { const to = this.maps[0][n]; s.run(this.pRefine, to, { kinds: this.raw[n], shot: this.shot, before: this.maps[1][n].tex, oldX: old.slice(0, 3), oldY: old.slice(3), keep: this.known ? keep : 0, dots: [map.w, map.h] }); this.mips(to); }
+    s.load(this.shot, picture, true); this.maps.reverse(); this.past.reverse(); const oldX = old.slice(0, 3), oldY = old.slice(3);
+    for (const n of [0, 1]) { const to = this.maps[0][n]; s.run(this.pRefine, to, { kinds: this.raw[n], shot: this.shot, before: this.maps[1][n].tex, other: this.maps[1][1 - n].tex, oldX, oldY, keep: this.known ? keep : 0, dots: [map.w, map.h] }); this.mips(to); }
+    for (const n of [0, 1]) s.run(this.pRemember, this.past[0][n], { now: this.maps[0][n].tex, nowA: this.maps[0][0].tex, nowB: this.maps[0][1].tex, was: this.past[1][n].tex, oldX, oldY, trust: this.known ? 1 : 0 });
     this.known ||= 0.01;
   }
   mips(t) { const { g } = this.stage; g.bindTexture(g.TEXTURE_2D, t.tex); g.generateMipmap(g.TEXTURE_2D); }
@@ -90,7 +103,7 @@ export class Makeover {
   draw({ to, map, lines, lamp, deep, amount = 1, dt = 0.03, time = 0, whole = false }, { frame, mask, places, swap, pulse, W, H }) {
     const { stage: s } = this; this.sizes(W, H); if (this.known) this.known = Math.min(1, this.known + dt * 2.5);
     s.run(this.pEmpty, this.plate, { frame, mask, has: 1 }); this.mips(this.plate);
-    s.run(this.pMake, this.made, { frame, mask, whole: whole ? 1 : 0, plate: this.plate.tex, kindsA: this.maps[0][0].tex, kindsB: this.maps[0][1].tex, place0: places[0], place1: places[1], toX: to.slice(0, 3), toY: to.slice(3), mapX: map.slice(0, 3), mapY: map.slice(3), lamp, deep, lines, size: [W, H], swap, pulse, amount, known: this.known, time: time % 600 });
+    s.run(this.pMake, this.made, { frame, mask, whole: whole ? 1 : 0, plate: this.plate.tex, kindsA: this.maps[0][0].tex, kindsB: this.maps[0][1].tex, pastA: this.past[0][0].tex, pastB: this.past[0][1].tex, place0: places[0], place1: places[1], toX: to.slice(0, 3), toY: to.slice(3), mapX: map.slice(0, 3), mapY: map.slice(3), lamp, deep, lines, size: [W, H], swap, pulse, amount, known: this.known, time: time % 600 });
     this.mips(this.made); return this.made.tex;
   }
 }

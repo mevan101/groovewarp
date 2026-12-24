@@ -110,14 +110,14 @@ export async function openEyes() {
 
   function look(picture, wantFace = true) {
     const began = performance.now(), W = picture.width, H = picture.height, seen = brighten(picture);
-    // A slow device takes turns with the face. Hands and the outline are worked out for every picture.
+    // A slow device takes turns with the face, unless something is drawn on it ('always'), which would slip off. Hands and the outline are worked out for every picture.
     const slow = cost > 90;
     mask = people(seen);
     // Someone further away is looked at closer. The part that is looked at stays put for as long as it fits, because moving it loses the hands for a moment.
     frame = steadyFrame(frame, zone, W, H); let part = seen;
     if (frame) { const [w, h] = fit({ width: frame[2], height: frame[3] }, 640); if (small.e.width !== w || small.e.height !== h) { small.e.width = w; small.e.height = h; } small.e.getContext('2d').drawImage(seen, ...frame, 0, 0, w, h); part = small.e; }
     const hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...(frame || [0, 0, W, H]))).filter((h) => isHand(h, W, H));
-    if (wantFace && (!slow || looks % 2 === 1 || !faces.length)) {
+    if (wantFace && (!slow || wantFace === 'always' || looks % 2 === 1 || !faces.length)) {
       const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
       faces = see(seen, 0, 0, W, H);
       // Small faces are found by looking closer.

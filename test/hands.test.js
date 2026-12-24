@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Doorway, Follow, Hold, areaOf, isHand, isHeart, onlyPeople, palmOf, palmSize, shapeOf, steadyFrame, windowOf } from '../site/lib/hands.js';
 import { Powers, bolt } from '../site/powers.js';
+import { Effects } from '../site/effects.js';
 
 // Points that MediaPipe found on its own public test photos of hands.
 const photos = JSON.parse(readFileSync(new URL('./hands.json', import.meta.url)));
@@ -96,4 +97,17 @@ test('a fist gathers, and opening it lets go: fire, lightning and a wave', () =>
     for (let i = 0; i < 10; i++) p.see(mode, [fist], ['fist'], o(i / 12)); assert.equal(p[list].length, 0); p.see(mode, [open], ['open'], o(1)); assert.equal(p[list].length, 1, mode); p.see(mode, [open], ['open'], o(1.1)); assert.equal(p[list].length, 1, mode);
   }
   const l = bolt({ x: 0, y: 0 }, { x: 100, y: 0 }, 3); assert.equal(l.length, 33); assert.deepEqual([l[0].x, l.at(-1).x], [0, 100]);
+});
+
+test('drawing in the air keeps up with a quick finger, also when a slow phone looks only a few times a second', () => {
+  for (const looks of [30, 12, 5]) {
+    const e = new Effects(), o = (time) => ({ u: 1, colours: ['#ff0000', '#00ff00'], time }), tip = (t) => [640 + 330 * Math.cos(t * 2.2), 400 + 160 * Math.sin(t * 2.2)];
+    for (let k = 0; k <= looks * 2; k++) { const t = k / looks, h = upright(640, 500, 80, [9, 13, 17]), [x, y] = tip(t), dx = x - h[8].x, dy = y - h[8].y; e.draw([h.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))], ['point'], o(t)); }
+    assert.equal(e.ink.length, 1, `one line at ${looks} looks a second`); const l = e.ink[0].points, end = tip(2); assert.ok(l.length > looks, `${l.length} points`);
+    assert.ok(Math.hypot(l.at(-1).x - end[0], l.at(-1).y - end[1]) < 60, 'the line reaches the finger');
+    e.draw([upright(640, 500, 80, [5, 9, 13, 17])], ['fist'], o(2.1)); assert.equal(e.ink.length, 0);
+  }
+  // Two fingers draw two lines.
+  const e = new Effects(); for (let k = 0; k < 20; k++) e.draw([upright(300 + k * 9, 500, 80, [9, 13, 17]), upright(900 - k * 9, 500, 80, [9, 13, 17])], ['point', 'point'], { u: 1, colours: ['#fff'], time: k / 15 });
+  assert.equal(e.ink.length, 2);
 });

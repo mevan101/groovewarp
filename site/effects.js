@@ -116,15 +116,16 @@ export class Effects {
 
   // A pointing finger or a pinch draws. A fist wipes it all away.
   draw(hands, shapes, { u, colours, time }) {
-    const drawing = new Set();
+    // A slow phone looks at the hands less often, so a quick finger gets further between two looks.
+    const drawing = new Set(), gap = Math.min(0.6, Math.max(0.01, time - (this.drew ?? time))), reach = (130 + 1600 * gap) * u, ease = 1 - Math.exp(-28 * gap); this.drew = time;
     hands.forEach((h, i) => {
       if (shapes[i] === 'fist') { this.ink = []; this.pens.clear(); return; }
       if (shapes[i] !== 'point' && shapes[i] !== 'pinch') return;
       const p = shapes[i] === 'pinch' ? middle(h[4], h[8]) : h[8];
       // The same hand can change place in the list, so carry on the line that ended nearest.
-      let line = [...this.pens.values()].find((l) => !drawing.has(l) && Math.hypot(l.points.at(-1).x - p.x, l.points.at(-1).y - p.y) < 130 * u);
+      const away = (l) => Math.hypot(l.points.at(-1).x - p.x, l.points.at(-1).y - p.y); let line = [...this.pens.values()].filter((l) => !drawing.has(l) && away(l) < reach).sort((a, b) => away(a) - away(b))[0];
       if (!line) { line = { points: [], colour: colours[this.ink.length % colours.length] }; this.ink.push(line); if (this.ink.length > 60) this.ink.shift(); }
-      const last = line.points.at(-1), s = last ? { x: last.x + (p.x - last.x) * 0.55, y: last.y + (p.y - last.y) * 0.55 } : { x: p.x, y: p.y };
+      const last = line.points.at(-1), s = last ? { x: last.x + (p.x - last.x) * ease, y: last.y + (p.y - last.y) * ease } : { x: p.x, y: p.y };
       if (!last || Math.hypot(s.x - last.x, s.y - last.y) > 1.5 * u) line.points.push(s);
       if (line.points.length > 600) line.points.shift();
       drawing.add(line);

@@ -204,6 +204,27 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.ok(room > 60, `the room is changed (${room})`); assert.ok(off.filter((d) => d < 110).length >= 7, `the face is still there (${off})`);
       assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
     },
+    async 'where somebody stood a moment ago, the changed room carries on'() {
+      const [page, seen] = await open(); await page.goto(`${URL_}live.html`);
+      const off = await page.evaluate(async () => {
+        const { Stage } = await import('./stage.js'), { Makeover } = await import('./makeover.js'), R = await import('./lib/room.js'), B = await import('./backdrops.js'), { DEFAULTS } = await import('./lib/settings.js');
+        const W = 960, H = 540, n = 'disco', C = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), pl = await B.getPlace(n, 1024, 576), still = R.between(R.STILL, R.STILL, W / H), lines = R.LINES[n], shots = [];
+        // A light wall with a grey sofa below, and somebody in black at x.
+        const picture = (x) => { const c = C(W, H), g = c.getContext('2d'); g.fillStyle = '#d8d2c8'; g.fillRect(0, 0, W, H); g.fillStyle = '#8a8a90'; g.fillRect(0, 380, W, 160); if (x != null) { g.fillStyle = '#151515'; g.fillRect(x, 130, 200, 410); } return c; };
+        const mask = (x) => { const c = C(256, 144), g = c.getContext('2d'); g.fillStyle = '#f00'; g.fillRect((x / W) * 256, (130 / H) * 144, (200 / W) * 256, 144); return c; };
+        const map = (x) => { const w = 64, h = 36, kinds = new Uint8Array(w * h * 8); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const px = ((i + 0.5) / w) * W, py = ((j + 0.5) / h) * H; if (x != null && px > x - 8 && px < x + 208 && py > 122) continue; kinds[(j * w + i) * 8 + (py > 380 ? 4 : 0)] = 255; } return { w, h, kinds }; };
+        for (const before of [null, 260]) {
+          const st = new Stage(C(W, H)); st.size(W, H); st.makeover = new Makeover(st); st.place(n, (b) => pl.draw(1024, 576, b));
+          st.makeover.learn(map(null), picture(null), still, 0); if (before != null) for (let i = 0; i < 3; i++) st.makeover.learn(map(before), picture(before), still, 0.45);
+          st.picture(picture(390)); st.people(mask(390), false); st.makeover.known = 1;
+          st.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut: 1, firm: 0.5, fx: { ...DEFAULTS, frame: 'none', grain: 0 }, look: null, drawn: 0, pulse: 0.5, room: { to: R.between(R.STILL, R.STILL, W / H), map: still, lines, lamp: [1, 0.6, 0.8], deep: [0.1, 0, 0.2], amount: 1 } });
+          const c = C(40, 40), g = c.getContext('2d'); g.drawImage(st.canvas, 270, 140, 90, 390, 0, 0, 40, 40); shots.push(g.getImageData(0, 0, 40, 40).data); st.free();
+        }
+        return shots[0].reduce((s, v, i) => s + Math.abs(v - shots[1][i]), 0) / 4800;
+      });
+      if (process.env.SHOW) console.log(off);
+      assert.ok(off < 6, `the old spot differs by ${off}`); assert.deepEqual(seen.errors, []);
+    },
     async 'stepping through, full screen and every hand power, without hands'() {
       const [page, seen] = await open();
       await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
