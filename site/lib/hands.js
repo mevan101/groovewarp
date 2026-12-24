@@ -11,10 +11,17 @@ export function shapeOf(h) {
   if (n && far(h[4], h[8]) < size * 0.32) return 'pinch';
   if (n === 4) return 'open';
   if (up[0] && up[1] && n === 2) return 'peace';
+  if (up[0] && up[3] && n === 2) return 'horns'; // first and little finger
   if (up[0] && n === 1) return 'point';
   // Thumb up: well above the knuckles, with the other fingers folded.
   if (!n && thumb && h[4].y < Math.min(h[5].y, h[9].y) - size * 0.35) return 'thumb';
   return n ? 'other' : 'fist';
+}
+
+// Two hands making a heart: thumbs together below, first fingers together above, and room in between.
+export function isHeart(a, b) {
+  const size = Math.max(palmSize(a), palmSize(b)), thumbs = middle(a[4], b[4]), tips = middle(a[8], b[8]);
+  return far(a[4], b[4]) < size * 0.55 && far(a[8], b[8]) < size * 0.6 && thumbs.y - tips.y > size * 0.45 && far(a[0], b[0]) > size * 0.7;
 }
 
 // The four corners of a frame made with both hands: thumb and first finger of each, in drawing order.
@@ -45,9 +52,37 @@ export class Hold {
   }
 }
 
+// The window between two hands. Stretching it wide steps through it, and bringing the hands together closes it again.
+export class Doorway {
+  constructor() { this.open = false; this.reset(); }
+  reset() { this.least = Infinity; this.since = null; this.count = 0; this.apart = false; this.near = null; this.last = null; this.lost = null; }
+  set(open, now) { this.open = open; this.at = now; this.reset(); return true; }
+  // How far the hands are apart, as a part of what counts as wide: by their own size, so it also works from across the room and on an upright phone.
+  static reach(a, b, W, H) {
+    const p = windowOf(a, b), x = p.map((q) => q.x), size = Math.max(palmSize(a), palmSize(b));
+    return Math.max(far(palmOf(a), palmOf(b)) / (4.4 * size), (Math.max(...x) - Math.min(...x)) / (W * (W > H ? 0.58 : 0.82)), Math.sqrt(areaOf(p) / (W * H) / 0.25));
+  }
+  // Says yes when it has just opened or closed.
+  see(hands, W, H, now) {
+    if (hands.length < 2) {
+      // Hands that were being pulled apart and then left the picture at its edge were on their way.
+      const l = this.last; if (!this.open && l && l.reach > 0.72 && l.reach > this.least * 1.12 && l.edge && now - l.at < 0.5) return this.set(true, now);
+      if (l && now - l.at > 0.7) this.reset(); this.near = null; return false;
+    }
+    const [a, b] = hands, size = Math.max(palmSize(a), palmSize(b)), gap = far(palmOf(a), palmOf(b)) / size, reach = Doorway.reach(a, b, W, H);
+    this.last = { at: now, reach, edge: hands.some((h) => h.some((p) => p.x < W * 0.04 || p.x > W * 0.96 || p.y < H * 0.03)) };
+    if (!this.open) {
+      this.least = Math.min(this.least, reach); if (reach < 1) { this.count = 0; this.since = null; return false; }
+      this.since ??= now; this.count++;
+      return this.count >= 2 && (reach > this.least * 1.25 || now - this.since > 0.8) ? this.set(true, now) : false;
+    }
+    if (gap > 2.6) this.apart = true;
+    const close = this.apart && gap < 1.5 && now - this.at > 1.2 && middle(palmOf(a), palmOf(b)).y < H * 0.8; if (!close) { this.near = null; return false; }
+    this.near ??= now; return now - this.near > 0.35 ? this.set(false, now) : false;
+  }
+}
+
 // ---- Finding and following ----
-const boxOf = (h) => { const x = h.map((p) => p.x), y = h.map((p) => p.y); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
-const same = (a, b) => far(palmOf(a), palmOf(b)) < 0.8 * Math.max(palmSize(a), palmSize(b));
 // Not a hand after all: mostly outside the picture, folded to nothing, or far too big for it.
 export const isHand = (h, W, H) => h.filter((p) => p.x > 0 && p.y > 0 && p.x < W && p.y < H).length > 13 && palmSize(h) > Math.min(W, H) * 0.012 && palmSize(h) < Math.max(W, H) * 0.7;
 // Where a closer look may find a face: around the last one, and at the top of whoever takes up most of the picture. In pixels: [x, y, side].
@@ -62,9 +97,6 @@ export function faceSpots({ w, h, data }, last, [W, H]) {
   }
   return spots;
 }
-// Adds newly found hands to the ones there are, leaving out any that were found twice.
-export const joinHands = (hands, more) => more.reduce((all, h) => (all.length < 2 && !all.some((o) => same(o, h)) ? [...all, h] : all), hands.slice(0, 2));
-
 // Groups of touching dots for which `on` is true: how many, their edges, and which group each dot is in.
 export function groups(w, h, on) {
   const label = new Int32Array(w * h), stack = [], list = [null];
@@ -101,25 +133,19 @@ export function onlyPeople({ w, h, data, kind, simple = false }, face = null) {
   }
   return out;
 }
-// Squares of the picture (left, top, side) where a hand is likely but none was found: where one was a moment ago, at the size that worked, then bare skin.
-// `room` is how much is taken in around the skin.
-export function missingHands({ w, h, kind }, hands, before, [W, H], room = 1.6) {
-  const kx = W / w, ky = H / h, near = hands.map(boxOf), spots = [], least = Math.min(W, H) * 0.12 * room;
-  const square = (x0, y0, x1, y1, more) => { const s = Math.min(Math.max(W, H), Math.max(least, Math.max(x1 - x0, y1 - y0) * more)); return [(x0 + x1) / 2 - s / 2, (y0 + y1) / 2 - s / 2, s]; };
-  const known = (x0, y0, x1, y1) => near.some((b) => Math.min(x1, b[2]) - Math.max(x0, b[0]) > 0.4 * (x1 - x0) && Math.min(y1, b[3]) - Math.max(y0, b[1]) > 0.4 * (y1 - y0));
-  for (const { hand, side } of before) { const b = boxOf(hand), s = side || square(...b, 1.9)[2]; if (!known(...b)) spots.push([(b[0] + b[2]) / 2 - s / 2, (b[1] + b[3]) / 2 - s / 2, s]); }
-  const skin = groups(w, h, (i) => kind[i] === BODY).list.filter((g) => g && g.n > w * h * 0.0008).sort((a, b) => b.n - a.n).slice(0, 4);
-  for (const g of skin) {
-    const b = [g.x0 * kx, g.y0 * ky, (g.x1 + 1) * kx, (g.y1 + 1) * ky], [x, y, s] = square(...b, room);
-    if (!known(...b) && !spots.some((p) => Math.hypot(p[0] + p[2] / 2 - x - s / 2, p[1] + p[2] / 2 - y - s / 2) < s * 0.35)) spots.push([x, y, s]);
-  }
-  return spots;
+// The part of the picture to look for hands in: `want` (left, top, width, height) with some room, or null for the whole picture.
+// The last part is kept while everyone still fits in it and it isn't far too big.
+export function steadyFrame(last, want, W, H) {
+  if (!want) return null; const [x, y, w, h] = want;
+  if (last && x >= last[0] - 1 && y >= last[1] - 1 && x + w <= last[0] + last[2] + 1 && y + h <= last[1] + last[3] + 1 && w * h > last[2] * last[3] * 0.4) return last;
+  const px = w * 0.16, py = h * 0.12, l = Math.max(0, x - px), t = Math.max(0, y - py), r = Math.min(W, x + w + px), b = Math.min(H, y + h + py);
+  return (r - l) * (b - t) > W * H * 0.8 ? null : [l, t, r - l, b - t];
 }
 
 // Steadies points without making them late: still things are smoothed a lot, quick ones hardly at all.
 const steady = (last, now, dt, size) => now.map((p, i) => {
   const o = last.points[i], v = last.speed[i], vx = (p.x - o.x) / dt, vy = (p.y - o.y) / dt, a = 1 / (1 + 1 / (6.283 * 1.5 * dt)); v.x += (vx - v.x) * a; v.y += (vy - v.y) * a;
-  const cut = 1.8 + 3.2 * (Math.hypot(v.x, v.y) / size), k = 1 / (1 + 1 / (6.283 * cut * dt));
+  const cut = 1.8 + 3.2 * (Math.hypot(v.x, v.y) / size), k = Math.max(Math.min(1, dt * 5), 1 / (1 + 1 / (6.283 * cut * dt))); // with few looks a second, waiting shows more than shaking
   return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: o.z + (p.z - o.z) * k };
 });
 const start = (points, at) => ({ points, at, speed: points.map(() => ({ x: 0, y: 0 })) });
@@ -132,14 +158,14 @@ export class Follow {
     for (const t of this.known) {
       const size = palmSize(t.points), reach = size * (2.5 + 6 * (now - t.at)); let best = -1, d = reach;
       left.forEach((h, i) => { const e = far(palmOf(h), palmOf(t.points)); if (e < d) { d = e; best = i; } });
-      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure = true; next.push(t); }
+      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure ||= !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
       else if (now - t.at < hold) next.push(t);
     }
-    for (const h of left) next.push({ ...start(h, now), sure: !this.onNeck(palmOf(h)) });
+    for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: !this.onNeck(palmOf(h)) });
     this.known = next.sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2);
     return this.known.filter((t) => t.sure).map((t) => t.points);
   }
-  // Creases on a neck can look like a hand for a moment, so one that turns up there has to be seen twice.
+  // Creases on a neck can look like a hand, so one that turns up there only counts once it has moved.
   onNeck(p) {
     const f = this.last?.points; if (!f) return false; const dx = f[152].x - f[10].x, dy = f[152].y - f[10].y, l = dx * dx + dy * dy, x = p.x - f[152].x, y = p.y - f[152].y;
     const down = (x * dx + y * dy) / l, side = Math.abs(x * dy - y * dx) / l; return down > -0.15 && down < 0.9 && side < 0.5;

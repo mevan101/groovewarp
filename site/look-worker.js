@@ -8,8 +8,9 @@ let look;
 self.onmessage = async ({ data }) => {
   try {
     if (data === 'open') { look = await openEyes(); self.postMessage({ mesh: look.mesh }); return; }
+    if (data === 'room') { look = await (await import('./room-finder.js')).openRoom(); self.postMessage({}); return; }
     if (data === 'studio') { look = await (await import('./studio.js')).openStudio(); self.postMessage({}); return; }
     const r = await look(data.picture, data.with); data.picture.close();
-    self.postMessage(r, [r.mask.data, r.mask.person, r.mask.worn].filter(Boolean).map((a) => a.buffer));
+    self.postMessage(r, [r.kinds, r.mask?.data, r.mask?.person, r.mask?.worn].filter(Boolean).map((a) => a.buffer));
   } catch (e) { data.picture?.close?.(); self.postMessage({ error: e?.message || String(e) }); }
 };

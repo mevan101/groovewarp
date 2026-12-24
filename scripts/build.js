@@ -30,6 +30,10 @@ hand, face and people models in site/models, from https://ai.google.dev/edge/med
 reference face in site/wardrobe/face.bin, which was only packed smaller by scripts/face.mjs:
 https://www.apache.org/licenses/LICENSE-2.0
 
+The room model, site/models/room.tflite, is Google's DeepLab v3+ (MobileNetV2, trained on ADE20K) from the TensorFlow
+model zoo, Apache-2.0. scripts/room_model.py made it smaller and added its 150 kinds of thing up into nine:
+https://www.apache.org/licenses/LICENSE-2.0
+
 @ffmpeg/ffmpeg ${version('@ffmpeg/ffmpeg')}, MIT:
 ${readFileSync(at('node_modules/@ffmpeg/ffmpeg/LICENSE'), 'utf8')}
 `;

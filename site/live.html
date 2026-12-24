@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="live.css">
 </head>
-<body class="live">
+<body class="live" data-mode="window">
 <header class="bar">
   <a class="brand" href="./">Groovewarp</a>
   <nav><a href="./">Make a video</a><a href="live.html" aria-current="page">Live camera</a></nav>
@@ -27,6 +27,7 @@
         <label class="button quiet">Use a video instead<input type="file" id="file" accept="video/*" disabled></label></div>
         <p id="gateNote" role="status"></p>
       </div>
+      <div class="over"><button type="button" id="step" hidden>Step through</button><button type="button" class="quiet" id="full" hidden>Full screen</button></div>
       <p class="hint" id="hint" role="status" hidden></p>
       <p class="rec" id="clock" hidden></p>
     </div>
@@ -37,14 +38,18 @@
     <div class="tabs" role="tablist" id="tabs"></div>
     <div class="pages">
       <div class="page" id="page-hands" data-tab="Hands">
+        <div class="rows" data-group="hero"></div>
         <div class="rows" data-group="hands"></div>
         <details class="more" open><summary>Hand signs</summary>
           <dl id="signs">
+            <dt>Both hands</dt><dd>In Time window, pull them apart to step through. Bring them together to come back.</dd>
             <dt>Peace</dt><dd>Hold it to jump to the next decade, with other clothes.</dd>
+            <dt>Heart</dt><dd>Make a heart with both hands to send hearts up.</dd>
             <dt>Thumb up</dt><dd>Hold it to start or stop recording.</dd>
-            <dt>Fist</dt><dd>Gathers sparks. Open your hand to throw them. In Draw, it wipes your drawing.</dd>
+            <dt>Fist</dt><dd>Gathers sparks, fire or lightning. Open your hand to let go. In Draw, it wipes your drawing.</dd>
           </dl>
         </details>
+        <details class="more" id="checking"><summary>Check my camera</summary><dl id="check"></dl></details>
       </div>
       <div class="page" id="page-clothes" data-tab="Clothes" hidden>
         <div class="pair"><button type="button" id="shuffle">Another outfit</button><button type="button" class="quiet" id="undress">Take it all off</button></div>
@@ -54,6 +59,7 @@
       <div class="page" id="page-face" data-tab="Face" hidden><div class="rows" data-group="face"></div></div>
       <div class="page" id="page-place" data-tab="Place" hidden>
         <div class="rows"><label>Scene<select id="era"></select></label></div>
+        <div class="rows" data-group="mine"></div>
         <div class="places" id="places" role="radiogroup" aria-label="Place"></div>
         <div class="rows" data-group="room"></div>
         <h2>You</h2>

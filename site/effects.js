@@ -3,7 +3,7 @@ import { TIPS, palmOf, palmSize, middle } from './lib/hands.js';
 
 export const PALETTES = { neon: ['#ff4fa3', '#3fd8ff', '#ffc845', '#8dff6a', '#b58cff'], gold: ['#ffd76a', '#ffb52e', '#fff0b8', '#e8932a', '#ffe08f'], ice: ['#8fe9ff', '#4fb4ff', '#d8f6ff', '#6f8bff', '#b7e0ff'], fire: ['#ff5a1f', '#ffb02e', '#ff2e4d', '#ffe06a', '#ff7f3f'], white: ['#ffffff', '#fff3dd', '#e6f1ff', '#ffffff', '#fdf6ff'] };
 let thick = 1, glow = 1;
-const glowLine = (g, points, colour, width) => {
+export const glowLine = (g, points, colour, width) => {
   width *= thick;
   g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = colour; g.beginPath();
   points.forEach((p, i) => { const q = points[i + 1]; if (!i) g.moveTo(p.x, p.y); else if (q) g.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2); else g.lineTo(p.x, p.y); });
@@ -14,7 +14,7 @@ const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const orbs = new Map();
 // A soft round light, painted once for each colour.
 const orb = (colour) => { if (!orbs.has(colour)) { const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d'), f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, '#fff'); f.addColorStop(0.16, colour); f.addColorStop(0.42, `${colour}66`); f.addColorStop(1, `${colour}00`); g.fillStyle = f; g.fillRect(0, 0, 128, 128); if (orbs.size > 80) orbs.clear(); orbs.set(colour, c); } return orbs.get(colour); };
-const light = (g, x, y, r, colour, alpha = 1) => { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, alpha); g.drawImage(orb(colour), x - r, y - r, r * 2, r * 2); g.restore(); };
+export const light = (g, x, y, r, colour, alpha = 1) => { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, alpha); g.drawImage(orb(colour), x - r, y - r, r * 2, r * 2); g.restore(); };
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
 const SCALE = [220, 261.6, 293.7, 329.6, 440, 523.3, 587.3, 659.3];
 

@@ -1,23 +1,32 @@
 // The live camera: the same places and film looks as the videos, driven by hands and faces.
 import { SCENES } from './lib/eras.js';
 import { TRACKS, LICENCES, trackUrl } from './lib/music.js';
-import { PRESETS, tidy, usePreset } from './lib/settings.js';
+import { PRESETS, rgb, tidy, usePreset } from './lib/settings.js';
 import { findBeats, RATE } from './lib/beats.js';
-import { Hold, areaOf, handShape, shapeOf, windowOf } from './lib/hands.js';
+import { Doorway, Hold, handShape, isHeart, middle, palmSize, shapeOf, windowOf } from './lib/hands.js';
+import { Anchor, LINES, Motion, STILL, between, edges, go, undo } from './lib/room.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 import { PLAIN, outfit, tidyWear } from './lib/wardrobe.js';
 import { buildControls, buildPresets, buildTabs, buildWardrobe, card, naked } from './controls.js';
 import { Dresser, lightOn, softly } from './dress.js';
 import { Stage, motion } from './stage.js';
-import { Effects, PALETTES } from './effects.js';
-import { startTracker } from './tracker.js';
+import { Effects, PALETTES, glowLine, light as glowAt } from './effects.js';
+import { Powers } from './powers.js';
+import { startRoom, startTracker } from './tracker.js';
+import { Makeover } from './makeover.js';
 import { drawTitle, drawFrame, loadTitle, fontOf } from './title.js';
 import { hand } from './take.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 const MODES = [
-  ['window', 'Time window', 'Make a frame with both hands: thumbs and first fingers. Stretch it wide to step through.', 2],
+  ['window', 'Time window', 'Make a frame with both hands: thumbs and first fingers. Pull it wide to step through, or tap the picture.', 2],
+  ['web', 'Web shooter', 'Point your first and little finger, with the middle two folded, and a web shoots out. Open both hands for a net.', 1],
+  ['fire', 'Fire hands', 'Make a fist to gather fire. Open your hand to throw it.', 1],
+  ['bolt', 'Lightning', 'Spread your fingers. Make a fist to charge up, then open it to call the lightning down.', 1],
+  ['magic', 'Music magic', 'Hold up an open hand. Make a fist and open it to send out a wave.', 1],
+  ['hero', 'Transform', 'Clench both fists to change. Open both hands to change back.', 1],
+  ['comic', 'Comic hero', 'Punch, or open a fist quickly.', 1],
   ['ball', 'Energy ball', 'Hold both hands up and pull them apart.', 1],
   ['strings', 'Light strings', 'Show both hands with your fingers spread, then pull them apart.', 2],
   ['touch', 'Finger piano', 'Touch your thumb with each finger to play a note.', 1],
@@ -29,26 +38,44 @@ const MODES = [
 const stored = (name = 'live-settings') => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
 // The people stay where they are, so the light stays on their fingers. The camera stays still for the same reason.
 const FIXED = { size: 100, x: 0, y: 0, move: 'none' };
-const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, inside: false, track: null, song: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
+const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, track: null, song: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
 const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), outline = canvas(), layer = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
 let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
-const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8);
+const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.35), clench = new Hold(0.6), release = new Hold(0.6);
+const hero = { on: false, power: 0, at: [0.5, 0.35, 0.3, 0] };
+let wide = 0, frame = null; // how far the window has opened, from 0 to 1, and its corners when the hands last held it
 const say = (el, t, bad = false) => { el.textContent = t; el.classList.toggle('bad', bad); };
 
 // ---- Choosing ----
 $('modes').replaceChildren(...MODES.map(([id, name]) => {
-  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; state.inside = false; fx.clear(); hint(); }), c = canvas(264, 148);
+  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; door.set(false, 0); wide = 0; hero.on = false; fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
   l.className = ''; l.prepend(c); drawMode(c, id); return l;
 }));
 // A small picture of each effect, made with the effect itself and a drawn pair of hands.
 function drawMode(c, id) {
   const e = new Effects(), g = c.getContext('2d'), colours = PALETTES.neon, o = { u: 0.42, time: 1.3, pulse: 0.5, dt: 0.4, colours, amount: 1, facePower: 1 };
   const hand = (x, y, m, open = 1) => { const h = [[0, 0]]; [[-0.55, -0.35, -0.3], [-0.3, -1, -0.12], [-0.05, -1.08, 0], [0.18, -1, 0.1], [0.4, -0.85, 0.22]].forEach(([a, b, lean]) => { for (let k = 0; k < 4; k++) h.push([a + lean * k * open, b - k * 0.3 * open]); }); return h.map(([a, b]) => ({ x: x + a * m * 26, y: y + b * 26 })); };
-  const two = [hand(62, 128, -1), hand(202, 128, 1)];
+  const two = [hand(62, 128, -1), hand(202, 128, 1)], p = new Powers(), po = { u: 0.5, now: 1.3, dt: 0.06, W: 264, H: 148, colours, pulse: 0.5, amount: 1, find: (q) => q, stick: (q) => q, years: '1977' };
   g.fillStyle = '#0b0710'; g.fillRect(0, 0, c.width, c.height);
   if (id === 'window') { const i = new Image(); i.onload = () => { const p = new Path2D('M62 26 L206 20 L200 96 L70 92 Z'); g.save(); g.clip(p); g.drawImage(i, 40, 8, 190, 107); g.restore(); g.shadowColor = colours[0]; g.shadowBlur = 16; g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(p); }; i.src = thumbUrl('disco'); }
   if (id === 'ball') e.ball(g, [hand(34, 120, -1), hand(230, 120, 1)], ['open', 'open'], o);
   if (id === 'strings') e.strings(g, two, o);
+  if (id === 'web') { p.splat(g, { x: 196, y: 46 }, 46, 3, 0.8, 1, 1); p.strand(g, { x: 26, y: 150 }, { x: 196, y: 46 }, 0.8, 8, 1.2); }
+  if (id === 'fire') { const h = [hand(132, 140, 1, 0.2)]; g.fillStyle = '#3a130a'; g.beginPath(); g.arc(132, 108, 20, 0, 7); g.fill(); for (let k = 0; k < 9; k++) { g.fillStyle = 'rgba(11,7,16,.3)'; g.fillRect(0, 0, c.width, c.height); p.draw('fire', g, h, ['fist'], { ...po, u: 0.62 }); } }
+  if (id === 'bolt') p.draw('bolt', g, two, ['open', 'open'], { ...po, u: 0.6 });
+  if (id === 'magic') p.circle(g, hand(132, 106, 1).map((q) => ({ x: 132 + (q.x - 132) * 1.5, y: 74 + (q.y - 74) * 1.5 })), po);
+  if (id === 'hero') { // someone with both fists up, made of glowing stones
+    const body = new Path2D('M108 148 L104 104 L74 110 L58 84 L60 58 A13 13 0 1 1 84 58 L84 78 L106 74 L118 70 A22 25 0 1 1 146 70 L158 74 L180 78 L180 58 A13 13 0 1 1 204 58 L206 84 L190 110 L160 104 L156 148 Z');
+    glowAt(g, 132, 80, 120, '#ff6a1f', 0.7); g.fillStyle = '#4a4340'; g.fill(body); g.save(); g.clip(body);
+    const at = (i, j) => ({ x: i * 25 + (j % 2) * 12 + 8 * Math.sin(i * 5.1 + j * 2.3), y: j * 21 + 7 * Math.cos(i * 3.7 + j * 4.1) });
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 8; j++) { const a = at(i, j); g.fillStyle = ['#5d5550', '#423b38', '#6e655e'][(i * 7 + j * 3) % 3]; g.beginPath(); [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)].forEach((q) => g.lineTo(q.x, q.y)); g.fill(); for (const b of [at(i + 1, j), at(i, j + 1)]) glowLine(g, [a, b], '#ff7a1f', 0.45); }
+    g.restore(); for (const x of [123, 141]) glowAt(g, x, 46, 8, '#ffd45e', 1);
+  }
+  if (id === 'comic') { // dots, speed lines and a word
+    g.fillStyle = '#3fd8ff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = 'rgba(18,18,60,.28)'; for (let i = 0; i < 34; i++) for (let j = 0; j < 20; j++) { g.beginPath(); g.arc(i * 8 + (j % 2) * 4, j * 8, 0.5 + j * 0.16, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(255,255,255,.75)'; for (let i = 0; i < 16; i++) { const a = i * 0.393; g.beginPath(); g.moveTo(132 + Math.cos(a) * 70, 74 + Math.sin(a) * 52); g.lineTo(132 + Math.cos(a - 0.035) * 220, 74 + Math.sin(a - 0.035) * 220); g.lineTo(132 + Math.cos(a + 0.035) * 220, 74 + Math.sin(a + 0.035) * 220); g.fill(); }
+    p.words = [{ at: 0.9, spot: { x: 132, y: 74 }, text: 'POW!', turn: -0.12, colour: '#ffe14d', size: 40 }]; p.draw('comic', g, [], [], { ...po, u: 0.7 });
+  }
   if (id === 'touch') { const h = hand(132, 128, 1); h[4] = { ...h[8] }; e.touch(g, [h], o, () => {}); e.rings.forEach((r) => { r.age = 0.1; }); e.move(g, { ...o, dt: 0.05 }); }
   if (id === 'trail') [0, 1, 2, 3, 4].forEach((k) => { g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.3 + k * 0.17; g.strokeStyle = g.fillStyle = k === 4 ? '#fff' : colours[k]; g.lineWidth = 15; g.lineCap = g.lineJoin = 'round'; g.translate(70 + k * 30, 0); g.beginPath(); g.arc(0, 26, 13, 0, 7); g.fill(); g.stroke(new Path2D('M0 52 V84 M0 56 L-24 40 M0 56 L26 26 M0 84 L-15 124 M0 84 L17 124')); g.restore(); });
   if (id === 'scan') e.scan(g, two, null, { ...o, u: 0.7 });
@@ -122,12 +149,13 @@ async function begin(open) {
   const buttons = $('gate').querySelectorAll('button, input'); buttons.forEach((b) => { b.disabled = true; });
   try {
     await open();
-    say($('gateNote'), 'Getting the hand and face tracker. The first time is up to 45 MB, so Wi-Fi is best.');
+    say($('gateNote'), 'Getting the hand and face tracker. The first time is up to 50 MB, so Wi-Fi is best.');
     await video.play();
     const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.round((n * k) / 2) * 2);
     for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
     stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; await loadPlace(); poster(); dressUp();
-    track ||= await startTracker(); fx.net = track.mesh;
+    newRoom(); track ||= await startTracker(); fx.net = track.mesh; overButtons();
+    if (!room.asked) { room.asked = true; startRoom().then((f) => { room.find = f; }); } // the page doesn't wait for this one
     $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; hint();
     if (!looping) { looping = true; watch(); requestAnimationFrame(show); }
   } catch (e) {
@@ -150,6 +178,35 @@ $('file').onchange = (e) => e.target.files[0] && begin(async () => {
   await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(new Error("This browser can't play that video. Try another one.")); });
 });
 
+// ---- The visitor's own room ----
+const room = { find: null, busy: false, last: -9e9, took: 0, run: 0, at: STILL, motion: new Motion(), anchor: new Anchor() }, tiny = canvas(), look = canvas();
+// A new camera or video is a new room.
+function newRoom() { room.run++; room.motion = new Motion(); room.anchor = new Anchor(); room.at = STILL; room.last = -9e9; if (stage?.makeover) stage.makeover.known = 0; }
+// How the camera has moved since the last picture. People move by themselves, so the parts with people in them don't count.
+function followRoom() {
+  const k = 128 / Math.max(cam.width, cam.height), w = Math.round((cam.width * k) / 4) * 4, h = Math.round((cam.height * k) / 4) * 4; if (tiny.width !== w || tiny.height !== h) { tiny.width = w; tiny.height = h; }
+  const g = tiny.getContext('2d', { willReadFrequently: true }); g.drawImage(cam, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, grey = new Float32Array(w * h); for (let i = 0; i < grey.length; i++) grey[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  const m = found.mask;
+  room.motion.see(grey, w, h, (x, y) => [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.04], [0, -0.04]].some(([a, b]) => m.data[Math.min(m.h - 1, Math.max(0, Math.floor((y + b) * m.h))) * m.w + Math.min(m.w - 1, Math.max(0, Math.floor((x + a) * m.w)))] > 90));
+}
+// Looks at what is wall, floor and furniture, beside everything else. A still camera needs that less often.
+function learnRoom() {
+  const now = performance.now(), gap = Math.max(260, room.took * 3) * (Math.hypot(room.motion.moved[2], room.motion.moved[3]) < 0.004 && stage.makeover?.known === 1 ? 3 : 1);
+  if (!room.find || room.busy || now - room.last < gap || !placeName() || state.fx.way !== 'mine') return;
+  const k = 640 / Math.max(seen.width, seen.height), w = Math.round(seen.width * k), h = Math.round(seen.height * k); if (look.width !== w || look.height !== h) { look.width = w; look.height = h; }
+  look.getContext('2d').drawImage(seen, 0, 0, w, h); room.busy = true; const at = room.motion.at, run = room.run, W = view.width, H = view.height;
+  room.find(look).then((map) => {
+    room.took = map.took; if (run !== room.run || W !== view.width || H !== view.height) return;
+    stage.makeover ||= new Makeover(stage); stage.makeover.learn(map, look, between(at, room.at, W / H), 0.45, W, H); room.at = at; room.anchor.see(edges(map), at, W / H);
+  }).catch((e) => console.warn(e)).finally(() => { room.busy = false; room.last = performance.now(); });
+}
+// How the place lies over the room in the picture that is shown now.
+function roomNow(dt, now) {
+  const name = placeName(), aspect = view.width / view.height, whole = state.fx.way !== 'mine', at = room.motion.at, c = PLACE_COLOURS[name]; stage.makeover ||= new Makeover(stage);
+  return whole ? { whole, to: between(at, STILL, aspect), map: between(STILL, STILL, aspect), lines: LINES[name], lamp: rgb(c[2]), deep: rgb(c[0]) }
+    : { to: room.anchor.lay(LINES[name], at, aspect, dt), map: between(at, room.at, aspect), lines: LINES[name], lamp: rgb(c[2]), deep: rgb(c[0]), amount: state.fx.change / 100, dt, time: now };
+}
+
 // ---- Watching: as often as the device can, separately from drawing ----
 let looping = false, alone = false, metAt = 0;
 const film = (c) => { const g = c.getContext('2d'); g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0); g.drawImage(video, 0, 0, c.width, c.height); g.setTransform(1, 0, 0, 1, 0, 0); };
@@ -169,25 +226,78 @@ async function watch() {
   for (;;) {
     if (document.hidden || video.readyState < 2) { await new Promise((r) => setTimeout(r, 120)); continue; }
     film(cam);
-    try { found = await track(cam, state.fx.face !== 'none' || state.fx.mouth !== 'none' || worn.length > 0 || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
-    shapes = found.hands.map(shapeOf); trace(found); fresh++;
+    try { found = await track(cam, state.fx.face !== 'none' || state.fx.mouth !== 'none' || worn.length > 0 || state.mode === 'hero' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
+    shapes = found.hands.map(shapeOf); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
     seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); putOn(seen); stage.people(outline, true, 0.1); seenAt = fresh;
+    learnRoom();
     if (state.mode === 'trail') fx.remember(seen, outline, hues(performance.now() / 1000));
     act(performance.now() / 1000); hint();
     await new Promise((r) => setTimeout(r));
   }
 }
+// What the camera sees, in plain words, with what to do about it.
+let paced = 0, lookedAt = 0;
+function check() {
+  if (!$('checking').open || !track) return; const n = found.hands.length, size = n ? Math.max(...found.hands.map(palmSize)) / Math.min(cam.width, cam.height) : 0, pace = Math.round(paced);
+  const lines = [
+    ['Hands', !n ? 'None yet. Hold them up with your palms to the camera.' : size < 0.05 ? `${n} found, but small. Come a little closer.` : `${n} found`],
+    ['Face', found.face ? 'Found' : 'None yet. Face the camera.'],
+    ['Light', ['Good', 'A bit dark. A lamp in front of you helps.', 'Dark. Put a lamp in front of you, not behind you.'][found.dark || 0]],
+    ['Speed', pace >= 15 ? `Good: ${pace} looks a second` : `${pace} looks a second, so move slowly. Closing other tabs or plugging in the charger helps.`],
+    ['Your room', state.fx.way !== 'mine' ? 'Not used' : !room.find ? 'This device can\u2019t tell walls from furniture' : room.took ? 'Walls, floor and furniture found' : 'Still looking'],
+  ];
+  $('check').replaceChildren(...lines.flatMap(([a, b]) => [Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b })]));
+}
+setInterval(check, 700); $('checking').addEventListener('toggle', check);
 function act(now) {
   if (peace.see(shapes.includes('peace') && state.mode !== 'draw', now)) nextDecade();
   if (thumb.see(shapes.includes('thumb'), now) && !$('record').disabled) toggleRecord();
-  if (state.mode === 'window' && found.hands.length === 2) {
-    const part = areaOf(windowOf(...found.hands)) / (view.width * view.height);
-    if (!state.inside && part > 0.36) { state.inside = true; state.flash = now; state.title = { at: now }; }
-    // Bringing the hands together closes it again.
-    else if (state.inside && part < 0.03) { state.inside = false; state.flash = now; }
+  if (state.mode === 'window' && door.see(found.hands, view.width, view.height, now)) stepped(now);
+  const n = found.hands.length, all = (s) => n > 0 && shapes.every((x) => x === s);
+  if (state.mode === 'hero') {
+    if (clench.see(all('fist') && (n === 2 || !hero.on), now) && !hero.on) { hero.on = true; overButtons(); }
+    if (release.see(all('open') && n === 2, now) && hero.on) { hero.on = false; overButtons(); }
   }
+  // Two hands making a heart send hearts up, whatever else is on.
+  if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
+  powers.see(state.mode, found.hands, shapes, { u: Math.min(view.width, view.height) / 540, now, W: view.width, H: view.height, colours: hues(now), stick });
 }
+// Through the window, or back. The hands, a tap on the picture and the button all do the same.
+function stepped(now) { if (door.open) state.title = { at: now }; overButtons(); }
+function step() {
+  if (!track) return; const now = performance.now() / 1000;
+  if (state.mode === 'window') { door.set(!door.open, now); stepped(now); }
+  if (state.mode === 'hero') { hero.on = !hero.on; overButtons(); }
+}
+function hearts() {
+  const p = middle(...found.hands.flatMap((h) => [h[4], h[8]])), u = Math.min(view.width, view.height) / 540;
+  for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, v = (60 + Math.random() * 260) * u; fx.spark(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v - 130 * u, ['#ff4f6d', '#ff8fb0', '#ffffff', '#ff2e63'][k % 4], 1.6 + Math.random(), 1 + Math.random() * 1.6, 'heart'); fx.bits.at(-1).text = '\u2665\uFE0E'; }
+}
+// What is thrown at the room stays on the same spot of it when the camera moves.
+const stick = (p) => go(room.motion.at, [p.x / view.height - view.width / view.height / 2, p.y / view.height - 0.5]);
+const findSpot = (w) => { const [x, y] = go(undo(room.motion.at), w); return { x: (x + view.width / view.height / 2) * view.height, y: (y + 0.5) * view.height }; };
+// What someone turns into in each place, unless they picked something.
+const KINDS = { rock: 1, ice: 2, gold: 3, light: 4, stars: 5 }, SUITS = { neon: 4, warehouse: 4, parking: 4, arena: 4, studio: 2, bedroom: 5, rooftop: 5, garden: 5, festival: 5, beach: 5, ballroom: 3, theatre: 3, concerthall: 3, palace: 3, disco: 3, church: 3 };
+function heroNow(dt) {
+  hero.power = Math.min(1, Math.max(0, hero.power + (hero.on ? dt : -dt) / 1.1)); const f = found.face, W = view.width, H = view.height;
+  if (f) { const at = [f[1].x / W, f[1].y / H, Math.hypot(f[10].x - f[152].x, f[10].y - f[152].y) / H, Math.atan2(f[454].y - f[234].y, f[454].x - f[234].x)]; if (Math.abs(at[3]) > 1.6) at[3] -= Math.sign(at[3]) * Math.PI; hero.at = at; }
+  hero.kind = KINDS[state.fx.hero] || SUITS[placeName()] || 1; return state.mode === 'hero' && hero.power > 0 ? { power: hero.power, at: hero.at, kind: hero.kind } : null;
+}
+function overButtons() {
+  $('step').hidden = !['window', 'hero'].includes(state.mode) || !track; $('step').textContent = state.mode === 'hero' ? (hero.on ? 'Change back' : 'Transform') : door.open ? 'Back to today' : 'Step through'; $('full').hidden = !track; }
+$('step').onclick = view.onclick = step;
+// The picture on the whole screen. iPhones can't do that for a page, so there it fills the browser window.
+function fill(on) {
+  document.body.classList.toggle('full', on); $('full').textContent = on ? 'Smaller' : 'Full screen'; wake();
+  const d = document, el = d.documentElement; if (on) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); else if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen)?.call(d)?.catch?.(() => {});
+}
+$('full').onclick = () => fill(!document.body.classList.contains('full'));
+for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) fill(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('full')) fill(false); if (e.key === 'f' && track && !e.target.closest?.('input, select, textarea')) $('full').click(); });
+// On the whole screen the buttons go away when nobody touches anything.
+let resting = 0; const wake = () => { document.body.classList.remove('rest'); clearTimeout(resting); resting = setTimeout(() => document.body.classList.add('rest'), 4000); };
+for (const n of ['pointermove', 'pointerdown', 'keydown']) document.addEventListener(n, wake, { passive: true });
 
 // ---- Drawing ----
 const hex = (h) => { const f = (n) => { const k = (n + h * 12) % 12; return Math.round(255 * (0.6 - 0.4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
@@ -198,33 +308,39 @@ function show(ms) {
   requestAnimationFrame(show);
   if (!fresh || document.hidden || ms < next) return;
   const f = state.fx, now = ms / 1000, dt = Math.min(0.1, now - before); before = now;
+  if (state.mode === 'window') wide = Math.min(1, Math.max(0, wide + (door.open ? dt : -dt) / 0.55));
+  if (!door.open && !wide && found.hands.length < 2) frame = null;
   const W = view.width, H = view.height, u = Math.min(W, H) / 540, { beat, pulse } = musicNow(now), colours = hues(now), o = { u, dt, pulse, time: now, colours, amount: f.amount / 100, facePower: f.facePower / 100, mouth: f.mouth, fade: { slow: 10, fast: 2 }[f.fade] };
   // While the visitor picks clothes, a place or a look, the whole picture shows them, not only the window.
-  const picking = ['clothes', 'place', 'look'].includes(state.tab) && found.hands.length < 2 && !recorder, today = state.mode === 'window' && !state.inside && !picking, used = today ? { ...f, beat: 'none', frame: 'none' } : player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
+  const picking = ['clothes', 'place', 'look'].includes(state.tab) && found.hands.length < 2 && !recorder, today = state.mode === 'window' && wide < 1 && !picking, used = today ? { ...f, beat: 'none', frame: 'none' } : player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
   fx.set({ thickness: f.thick / 100, glowing: f.glow / 100 });
   if (state.set) stage.place(`${state.set.key}|${W}x${H}`, (b) => state.set.draw(W, H, b));
   if (used.frame !== 'none') stage.still('border', `${f.frame}${W}${H}${state.scene.decade}`, () => drawFrame(W, H, f.frame, state.scene.decade));
   // With nothing to cut out, the camera's newest picture is shown. Otherwise it is the one the outline belongs to.
   // If nobody can be made out for a moment, the camera is shown as it is: better the room than nobody at all.
-  const lost = alone && performance.now() - metAt > 700, cut = found.mask && state.set && placeName() && !lost ? 1 : 0;
+  // Their own room is changed either way, also when it is empty.
+  const lost = alone && performance.now() - metAt > 700 && f.way !== 'mine', cut = found.mask && state.set && placeName() && !lost ? 1 : 0;
   // On a slow device that one is shown too, or everything drawn on a face or hand would trail behind it.
   const late = found.took > 90, newest = late ? seen : layer;
   if ((!cut || today) && !late) film(layer); else if (today) layer.getContext('2d').drawImage(seen, 0, 0, layer.width, layer.height);
   if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
-  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now }));
+  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
   // Slow graphics get fewer pictures, which leaves time for following the hands. One slow picture must not hold up the next for long.
   next = cost > 12 ? ms + cost + Math.min(900, 2 * Math.min(cost, usual)) : 0; usual = cost;
   pen.setTransform(1, 0, 0, 1, 0, 0);
   if (today) {
     pen.drawImage(layer, 0, 0);
-    if (found.hands.length === 2) {
-      const p = windowOf(...found.hands), path = new Path2D(); p.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y))); path.closePath();
+    const two = found.hands.length === 2; if (two && !door.open) frame = windowOf(...found.hands);
+    if (two || wide > 0) {
+      // Opening, it grows from where the hands held it until it is the whole picture.
+      const e = wide * wide * (3 - 2 * wide), out = 40 * u, all = [[-out, -out], [W + out, -out], [W + out, H + out], [-out, H + out]], p = (frame || all.map(() => ({ x: W / 2, y: H / 2 }))).map((q, i) => ({ x: q.x + (all[i][0] - q.x) * e, y: q.y + (all[i][1] - q.y) * e })), path = new Path2D(); p.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y))); path.closePath();
       pen.save(); pen.clip(path); pen.drawImage(stage.canvas, 0, 0); pen.restore();
       fx.edge(pen, p, o);
     }
   } else pen.drawImage(stage.canvas, 0, 0);
-  // Everything drawn on top moves with the picture under it.
-  const m = motion(used, { time: now % 60, pulse, beat }); pen.save(); pen.translate(W / 2, H / 2); if (m.flip) pen.scale(-1, 1); pen.rotate(m.turn); pen.scale(m.zoom, m.zoom); pen.translate(-W / 2 - m.slide[0] * W, -H / 2 + m.slide[1] * H);
+  // Everything drawn on top moves with the picture under it. A big hit shakes it all.
+  const shake = powers.shake; if (shake > 0.02) { pen.drawImage(view, 0, 0, W, H, shake * Math.sin(now * 71) * 14 * u, shake * Math.cos(now * 83) * 12 * u, W, H); }
+  const m = motion(used, { time: now % 60, pulse, beat }); pen.save(); pen.translate(W / 2 + shake * Math.sin(now * 71) * 14 * u, H / 2 + shake * Math.cos(now * 83) * 12 * u); if (m.flip) pen.scale(-1, 1); pen.rotate(m.turn); pen.scale(m.zoom, m.zoom); pen.translate(-W / 2 - m.slide[0] * W, -H / 2 + m.slide[1] * H);
   if (state.mode === 'trail') fx.trail(pen, o);
   if (found.face) {
     // A hand in front of the face stays in front of what is drawn on it.
@@ -238,6 +354,9 @@ function show(ms) {
   if (state.mode === 'touch') fx.touch(pen, found.hands, o, note);
   if (state.mode === 'scan') fx.scan(pen, found.hands, found.face, o);
   if (state.mode === 'sparks') fx.sparks(found.hands, shapes, o);
+  // The rock giant's eyes glow.
+  if (state.mode === 'hero' && hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
+  powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.scene.decade}` });
   if (state.mode === 'draw' && show.last !== fresh) fx.draw(found.hands, shapes, o);
   show.last = fresh;
   fx.move(pen, o); pen.restore();
@@ -246,8 +365,6 @@ function show(ms) {
     if (a <= 0 && age > 1) state.title = null;
     else if (a > 0) { state.title.canvas ||= drawTitle(W, H, { main: `${state.scene.decade}s`, small: state.scene.label, font: fontOf(state.scene) }); pen.globalAlpha = a; pen.drawImage(state.title.canvas, 0, 0); pen.globalAlpha = 1; }
   }
-  const white = 1 - (now - (state.flash ?? -9)) / 0.35;
-  if (white > 0) { pen.globalAlpha = white; pen.fillStyle = '#fff'; pen.fillRect(0, 0, W, H); pen.globalAlpha = 1; }
 }
 
 // ---- Music ----

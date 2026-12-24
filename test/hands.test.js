@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Follow, Hold, areaOf, isHand, joinHands, missingHands, onlyPeople, palmOf, shapeOf, windowOf } from '../site/lib/hands.js';
+import { Doorway, Follow, Hold, areaOf, isHand, isHeart, onlyPeople, palmOf, palmSize, shapeOf, steadyFrame, windowOf } from '../site/lib/hands.js';
+import { Powers, bolt } from '../site/powers.js';
 
 // Points that MediaPipe found on its own public test photos of hands.
 const photos = JSON.parse(readFileSync(new URL('./hands.json', import.meta.url)));
@@ -25,10 +26,10 @@ test('a sign has to be held, and counts once', () => {
 });
 
 const move = (h, dx, dy = 0) => h.map((p) => ({ x: p.x + dx, y: p.y + dy, z: p.z || 0 }));
-test('the same hand found twice counts once, and odd ones are left out', () => {
-  const a = move(hand('left_hands'), 0), b = move(a, 700);
-  assert.equal(joinHands([a], [move(a, 4), b]).length, 2);
-  assert.equal(joinHands([a], [move(a, 4)]).length, 1);
+test('odd ones are left out, and a crease on a neck is not a hand until it moves', () => {
+  const a = move(hand('left_hands'), 0);
+  const f = new Follow(), face = Array.from({ length: 478 }, () => ({ x: 640, y: 300, z: 0 })), neck = upright(640, 480, 60); face[10] = { x: 640, y: 200, z: 0 }; face[152] = { x: 640, y: 400, z: 0 }; f.face(face, 0);
+  for (let i = 1; i < 9; i++) assert.equal(f.hands([neck], i * 0.05).length, 0); assert.equal(f.hands([move(neck, 45)], 0.5).length, 1);
   assert.ok(isHand(a, 1280, 960)); assert.ok(!isHand(move(a, -5000), 1280, 960));
 });
 test('hands stay themselves from look to look, blinks are bridged, and quick moves are not late', () => {
@@ -41,17 +42,58 @@ test('hands stay themselves from look to look, blinks are bridged, and quick mov
   const s = new Follow(); let most = 0, was = null; for (let i = 0; i < 40; i++) { const [q] = s.hands([move(a, i % 2 ? 2 : -2)], i * 0.033); if (was && i > 20) most = Math.max(most, Math.abs(q[8].x - was[8].x)); was = q; }
   assert.ok(most < 2, `shakes by ${most}`);
 });
-test('the closer look goes to skin without a hand, and to where a hand just was', () => {
-  const w = 100, h = 100, kind = new Uint8Array(w * h); for (let y = 60; y < 75; y++) kind.fill(2, y * w + 20, y * w + 32);
-  const [[x, y, side]] = missingHands({ w, h, kind }, [], [], [1000, 1000]);
-  assert.ok(x < 200 && y < 600 && x + side > 320 && y + side > 750);
-  const a = hand('left_hands').map((p) => ({ x: 210 + (p.x % 100), y: 610 + (p.y % 130) }));
-  assert.equal(missingHands({ w, h, kind }, [a], [], [1000, 1000]).length, 0);
-  assert.equal(missingHands({ w, h, kind: new Uint8Array(w * h) }, [], [{ hand: a, side: 300 }], [1000, 1000])[0][2], 300);
+test('the part that is looked at closer stays put while someone fits in it', () => {
+  const a = steadyFrame(null, [400, 200, 300, 400], 1280, 720); assert.ok(a[0] < 400 && a[1] < 200 && a[0] + a[2] > 700 && a[1] + a[3] > 600);
+  assert.equal(steadyFrame(a, [410, 190, 310, 405], 1280, 720), a); assert.notEqual(steadyFrame(a, [700, 200, 300, 400], 1280, 720), a);
+  assert.equal(steadyFrame(a, null, 1280, 720), null); assert.equal(steadyFrame(null, [100, 20, 1100, 690], 1280, 720), null);
 });
 test('the outline loses things that are not people, and gets no holes in the middle', () => {
   const w = 60, h = 60, data = new Uint8ClampedArray(w * h), kind = new Uint8Array(w * h), box = (x, y, a, b, v, k) => { for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) { data[j * w + i] = v; kind[j * w + i] = k; } };
   box(10, 10, 25, 45, 255, 4); box(16, 12, 10, 10, 255, 3); box(45, 5, 10, 30, 255, 5); box(18, 35, 5, 5, 40, 4); box(27, 35, 5, 5, 0, 0);
   const o = onlyPeople({ w, h, data, kind }), at = (x, y) => o[y * w + x];
   assert.deepEqual([at(20, 15), at(50, 10), at(20, 37), at(29, 37)], [255, 0, 255, 0]); // someone, a lamp, a doubtful hole, a real gap
+});
+
+// The open hand from the photo, upright, with some fingers folded, put anywhere at any size.
+function upright(x, y, size, folded = [], flip = 1) {
+  const h = hand('left_hands'), a = Math.atan2(h[9].y - h[0].y, h[9].x - h[0].x) + Math.PI / 2, k = size / palmSize(h), c = Math.cos(-a), s = Math.sin(-a);
+  const p = h.map((q) => { const u = q.x - h[0].x, v = q.y - h[0].y; return { x: x + flip * (u * c - v * s) * k, y: y + (u * s + v * c) * k, z: 0 }; });
+  for (const f of folded) { const m = p[f]; p[f + 1] = { x: m.x, y: m.y + size * 0.05, z: 0 }; p[f + 2] = { x: m.x, y: m.y + size * 0.3, z: 0 }; p[f + 3] = { x: m.x, y: m.y + size * 0.42, z: 0 }; }
+  return p;
+}
+test('more signs are read: first and little finger, a fist, and a heart made with two hands', () => {
+  assert.equal(shapeOf(upright(300, 400, 90)), 'open'); assert.equal(shapeOf(upright(300, 400, 90, [9, 13])), 'horns'); assert.equal(shapeOf(upright(300, 400, 90, [5, 9, 13, 17])), 'fist');
+  const a = upright(250, 420, 90), b = upright(430, 420, 90, [], -1); assert.ok(!isHeart(a, b));
+  a[4] = { x: 338, y: 420 }; b[4] = { x: 344, y: 420 }; a[8] = { x: 336, y: 330 }; b[8] = { x: 346, y: 330 }; assert.ok(isHeart(a, b));
+});
+
+// Two hands pulled apart from one distance to another, both in palm sizes, over a number of seconds.
+function pull(door, [W, H], size, from, to, seconds, start = 0, y = 0.6) {
+  let hit = null; for (let i = 0; i <= seconds * 12; i++) { const k = i / (seconds * 12), d = ((from + (to - from) * k) * size) / 2, hands = [upright(W / 2 - d, H * y, size), upright(W / 2 + d, H * y, size, [], -1)]; if (door.see(hands, W, H, start + i / 12)) hit ??= start + i / 12; } return hit;
+}
+test('pulling the hands apart steps through, near and far, on wide and upright pictures', () => {
+  for (const [name, view, size] of [['laptop', [1280, 720], 90], ['across the room', [1280, 720], 30], ['upright phone', [720, 1280], 80], ['very close', [1280, 720], 170]]) { const d = new Doorway(); assert.ok(pull(d, view, size, 2, 6, 1) != null, name); assert.ok(d.open, name); }
+  const still = new Doorway(); assert.equal(pull(still, [1280, 720], 80, 2.4, 2.8, 3), null, 'a small window stays a window');
+  const slow = new Doorway(); assert.ok(pull(slow, [1280, 720], 80, 5.4, 5.6, 2) != null, 'hands that are wide apart from the start count after a moment');
+});
+test('hands that leave the picture on the way still step through, and bringing them together goes back', () => {
+  const d = new Doorway(), W = 720, H = 1280, size = 150; for (let i = 0; i < 6; i++) d.see([upright(W / 2 - 80 - i * 40, 800, size), upright(W / 2 + 60 + i * 30, 800, size, [], -1)], W, H, i / 12);
+  assert.ok(d.open || d.see([], W, H, 0.6), 'left at the edge'); assert.ok(d.open);
+  assert.equal(pull(d, [W, H], 80, 3, 3.4, 1, 1), null, 'nothing happens while they are apart'); pull(d, [W, H], 80, 3, 1, 1.2, 2.2); assert.ok(!d.open || pull(d, [W, H], 80, 1, 0.8, 0.6, 3.5) != null, 'together'); assert.ok(!d.open);
+  const one = new Doorway(); for (let i = 0; i < 30; i++) assert.ok(!one.see([upright(300, 500, 90)], W, H, i / 12));
+});
+
+test('a web shoots once for each sign, and stays on its spot of the room', () => {
+  const p = new Powers(); let cam = 0; const stick = (q) => ({ x: q.x + cam, y: q.y }), o = (now) => ({ u: 1, now, W: 1280, H: 720, colours: ['#ffffff'], stick });
+  const sign = upright(640, 600, 80, [9, 13]), open = upright(640, 600, 80);
+  p.see('web', [open], ['open'], o(0)); for (let i = 1; i < 8; i++) p.see('web', [sign], ['horns'], o(i / 12)); assert.equal(p.webs.length, 1); assert.ok(p.webs[0].held); assert.ok(p.webs[0].to.y < 500, 'it flies the way the hand points');
+  const at = { ...p.webs[0].to }; cam = 200; p.see('web', [open], ['open'], o(1)); assert.ok(!p.webs[0].held, 'let go'); assert.deepEqual(p.webs[0].to, at);
+  p.see('web', [sign], ['horns'], o(1.5)); assert.equal(p.webs.length, 2);
+});
+test('a fist gathers, and opening it lets go: fire, lightning and a wave', () => {
+  for (const [mode, list] of [['fire', 'balls'], ['bolt', 'strikes'], ['magic', 'rings']]) {
+    const p = new Powers(), o = (now) => ({ u: 1, now, W: 1280, H: 720, colours: ['#ffffff'], stick: (q) => q }), fist = upright(640, 500, 80, [5, 9, 13, 17]), open = upright(640, 500, 80);
+    for (let i = 0; i < 10; i++) p.see(mode, [fist], ['fist'], o(i / 12)); assert.equal(p[list].length, 0); p.see(mode, [open], ['open'], o(1)); assert.equal(p[list].length, 1, mode); p.see(mode, [open], ['open'], o(1.1)); assert.equal(p[list].length, 1, mode);
+  }
+  const l = bolt({ x: 0, y: 0 }, { x: 100, y: 0 }, 3); assert.equal(l.length, 33); assert.deepEqual([l[0].x, l.at(-1).x], [0, 100]);
 });

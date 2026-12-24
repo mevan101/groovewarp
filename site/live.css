@@ -15,6 +15,7 @@
 #record.on { background: #c3122f; border-color: #c3122f; color: #fff; }
 @media (max-width: 980px) {
   body.live .screen { position: relative; }
+  body.live .tabs { top: 0; }
   #show { max-height: 66dvh; }
   .modes { display: flex; }
   .modes label { width: 122px; }
@@ -24,3 +25,18 @@
   .screen:has(.gate:not([hidden])) #show { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; }
 }
 .modes span { left: 0; right: 0; bottom: 0; padding: 16px 9px 7px; background: linear-gradient(transparent, rgb(8 5 12 / .92) 55%); }
+
+.over { position: absolute; left: 14px; top: 14px; display: flex; gap: 8px; }
+.over button { min-height: 44px; }
+.over .quiet { background: rgb(0 0 0 / .6); border-color: rgb(255 255 255 / .35); color: #fff; }
+/* The picture on the whole screen, with the buttons over it. */
+body.full { overflow: hidden; }
+body.full .screen { position: fixed; inset: 0; z-index: 20; border-radius: 0; background: #000; }
+body.full #show { width: 100vw; height: 100dvh; max-height: none; object-fit: contain; }
+body.full .over { left: max(14px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); }
+body.full .go { position: fixed; z-index: 21; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, 92vw); margin: 0; padding: 0; border: 0; background: none; }
+body.full .go .quiet { background: rgb(0 0 0 / .6); color: #fff; }
+body.full .hint { bottom: 92px; }
+body.full .over, body.full .go { transition: opacity .3s; }
+body.full.rest .over, body.full.rest .go { opacity: 0; pointer-events: none; }
+body.full.rest { cursor: none; }

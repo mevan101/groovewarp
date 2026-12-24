@@ -1,7 +1,7 @@
 // Finds hands, a face and people in one picture with Google's MediaPipe, on the visitor's device.
 // It normally runs beside the page (see look-worker.js), so the page never has to wait for it.
 import { HandLandmarker, FaceLandmarker, ImageSegmenter } from './vendor/vision/vision.js';
-import { Follow, faceSpots, isHand, joinHands, missingHands, onlyPeople } from './lib/hands.js';
+import { Follow, faceSpots, isHand, onlyPeople, steadyFrame } from './lib/hands.js';
 
 const at = (f) => new URL(f, import.meta.url).href;
 // Beside the page the browser only takes scripts written as modules; on the page itself, only the other kind.
@@ -9,7 +9,7 @@ const kind = typeof WorkerGlobalScope !== 'undefined' ? 'module_internal' : 'int
 const FILES = { wasmLoaderPath: at(`./vendor/vision/vision_wasm_${kind}.js`), wasmBinaryPath: at(`./vendor/vision/vision_wasm_${kind}.wasm`) };
 export const surface = (w, h) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h); return Object.assign(document.createElement('canvas'), { width: w, height: h }); };
 // The mask is worked out at this many dots along the longer side.
-const MASK = 320, NEAR = 320;
+const MASK = 320, CLOSE = 416, NEAR = 320;
 
 // The lines between face points, as pairs. In the whole net, three in a row make a triangle.
 export const MESH = Object.fromEntries(['TESSELATION', 'FACE_OVAL', 'LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS'].map((n) => [n, FaceLandmarker[`FACE_LANDMARKS_${n}`].map((l) => [l.start, l.end])]));
@@ -32,22 +32,26 @@ export async function toolbox() {
 
 export async function openEyes() {
   const { make, end } = await toolbox();
-  const small = { a: surface(2, 2), b: surface(NEAR, NEAR), c: surface(16, 16), d: surface(2, 2) };
+  const small = { a: surface(2, 2), b: surface(NEAR, NEAR), c: surface(16, 16), d: surface(2, 2), e: surface(2, 2) };
   const all = async (delegate) => ({
     delegate,
-    hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'IMAGE', numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.5 }),
+    // This one follows hands from picture to picture, which holds on to fists, quick hands and hands far away much better than finding them anew each time.
+    // It has to be fairly sure, or necks and arms are taken for hands.
+    hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.7, minTrackingConfidence: 0.5 }),
     face: await make(FaceLandmarker, 'face_landmarker.task', delegate, { runningMode: 'IMAGE', numFaces: 1, minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.45 }),
     people: await make(ImageSegmenter, 'selfie_multiclass_256x256.tflite', delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: true }),
   });
-  let clock = 0, eyes, looks = 0, gain = 0, cost = 0, faces = [], mask = null, lastHands = [], lastFace = null;
+  let clock = 0, eyes, looks = 0, gain = 0, cost = 0, faces = [], mask = null, lastFace = null, zone = null, held = null, frame = null;
   const tick = () => (clock = Math.max(clock + 1, Math.round(performance.now())));
   const shut = (e) => { for (const k of ['hands', 'face', 'people', 'second']) end(e?.[k]); };
   const fit = (picture, side) => { const k = Math.min(1, side / Math.max(picture.width, picture.height)); return [Math.round(picture.width * k), Math.round(picture.height * k)]; };
 
   // Everyone in the picture, as one number per dot, and what kind of thing each dot is.
-  const people = (picture) => {
+  const people = (whole) => {
+    // Someone further away is looked at closer, or their arms and legs would be only a few dots wide. Now and then the whole picture is checked for others.
+    const part = zone && !eyes.simple && looks % 8 ? zone : null, picture = part ? { width: part[2], height: part[3] } : whole;
     const [w, h] = fit(picture, MASK); if (small.a.width !== w || small.a.height !== h) { small.a.width = w; small.a.height = h; }
-    small.a.getContext('2d').drawImage(picture, 0, 0, w, h);
+    small.a.getContext('2d').drawImage(whole, part ? part[0] : 0, part ? part[1] : 0, picture.width, picture.height, 0, 0, w, h);
     const r = eyes.people.segmentForVideo(small.a, tick());
     try {
       if (eyes.simple) return simple(r.confidenceMasks[0], picture);
@@ -55,9 +59,29 @@ export async function openEyes() {
       for (let i = 0; i < data.length; i++) data[i] = (1 - sure[i]) * 255;
       // Each finder misses things that the other one sees, so what the small one is sure of is added.
       const also = eyes.second?.segmentForVideo(small.a, tick());
-      if (also) { const m = also.confidenceMasks[0].getAsFloat32Array(); for (let i = 0; i < data.length; i++) if (m[i] > 0.6) data[i] = Math.max(data[i], Math.min(1, (m[i] - 0.6) / 0.25) * 255); also.close(); }
-      return { w: back.width, h: back.height, data, kind };
+      if (also) { const m = also.confidenceMasks[0].getAsFloat32Array(); for (let i = 0; i < data.length; i++) if (m[i] > 0.25) data[i] = Math.max(data[i], Math.min(1, (m[i] - 0.25) / 0.35) * 255); also.close(); }
+      return stay(spread({ w: back.width, h: back.height, data, kind }, part, whole));
     } finally { r.close(); }
+  };
+  // Puts a closer look back where it belongs in the whole picture.
+  const spread = (m, part, whole) => {
+    if (!part) return m; const [w, h] = fit(whole, CLOSE), kx = w / whole.width, ky = h / whole.height, out = { w, h, data: new Uint8ClampedArray(w * h), kind: new Uint8Array(w * h) };
+    for (let y = Math.max(0, Math.ceil(part[1] * ky)); y < Math.min(h, (part[1] + part[3]) * ky); y++) for (let x = Math.max(0, Math.ceil(part[0] * kx)); x < Math.min(w, (part[0] + part[2]) * kx); x++) {
+      const i = Math.min(m.h - 1, Math.floor(((y / ky - part[1]) / part[3]) * m.h)) * m.w + Math.min(m.w - 1, Math.floor(((x / kx - part[0]) / part[2]) * m.w)); out.data[y * w + x] = m.data[i]; out.kind[y * w + x] = m.kind[i];
+    }
+    return out;
+  };
+  // Once a dot is known to be somebody, it takes a look that is quite sure of the room to lose it again. One doubtful look isn't enough.
+  const stay = (m) => {
+    const now = performance.now() / 1000, keep = held ? Math.exp((held.at - now) * 6) : 0; // for a moment, however often it looks
+    if (keep > 0.3 && held.w === m.w && held.h === m.h) for (let i = 0; i < m.data.length; i++) if (held.data[i] > 120 && m.data[i] > 14 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
+    held = { at: now, w: m.w, h: m.h, data: m.data.slice() }; return m;
+  };
+  // Where to look closer next time: around everyone, with room for arms. Null when they fill most of the picture.
+  const around = ({ w, h, data }, W, H) => {
+    let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0; for (let i = 0; i < data.length; i++) if (data[i] > 127) { const x = i % w, y = (i - x) / w; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (n < w * h * 0.002) return null; const tall = y1 - y0 + 1, wide = x1 - x0 + 1, px = Math.max(tall * 0.3, wide * 0.25), py = tall * 0.14, b = [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(w, x1 + px), Math.min(h, y1 + py)], k = W / w;
+    return ((b[2] - b[0]) * (b[3] - b[1])) / (w * h) < 0.62 ? [b[0] * k, b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k] : null;
   };
   // The small person finder doesn't say what is skin, so that is judged by the colour of the person's own cheeks.
   const simple = (m, picture) => {
@@ -89,15 +113,10 @@ export async function openEyes() {
     // A slow device takes turns with the face. Hands and the outline are worked out for every picture.
     const slow = cost > 90;
     mask = people(seen);
-    const findHands = (from, x, y, w, h) => eyes.hands.detect(from).landmarks.map((l) => ({ hand: inPixels(l, x, y, w, h), side: from === small.b ? w : 0 })).filter((f) => isHand(f.hand, W, H));
-    let known = findHands(seen, 0, 0, W, H);
-    // Hands that are small or at an odd angle are found by looking again, closer: where one just was, and where there is skin but no hand yet.
-    if (known.length < 2) {
-      const all = missingHands(mask, known.map((k) => k.hand), lastHands, [W, H], [1.6, 2.6, 2, 3.4][looks % 4]), n = slow && !lastHands.length ? 1 : 2, from = lastHands.length ? 0 : (looks >> 2) % Math.max(1, all.length), found = [];
-      for (const [x, y, s] of [...all.slice(from), ...all.slice(0, from)].slice(0, n)) { closer(seen, x, y, s); found.push(...findHands(small.b, x, y, s, s)); }
-      const both = joinHands(known.map((k) => k.hand), found.map((k) => k.hand)); known = [...known, ...found].filter((k) => both.includes(k.hand));
-    }
-    lastHands = known; const hands = known.map((k) => k.hand);
+    // Someone further away is looked at closer. The part that is looked at stays put for as long as it fits, because moving it loses the hands for a moment.
+    frame = steadyFrame(frame, zone, W, H); let part = seen;
+    if (frame) { const [w, h] = fit({ width: frame[2], height: frame[3] }, 640); if (small.e.width !== w || small.e.height !== h) { small.e.width = w; small.e.height = h; } small.e.getContext('2d').drawImage(seen, ...frame, 0, 0, w, h); part = small.e; }
+    const hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...(frame || [0, 0, W, H]))).filter((h) => isHand(h, W, H));
     if (wantFace && (!slow || looks % 2 === 1 || !faces.length)) {
       const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
       faces = see(seen, 0, 0, W, H);
@@ -106,12 +125,13 @@ export async function openEyes() {
       lastFace = faces[0] || lastFace;
     }
     const now = performance.now(), took = now - began; if (++looks > 3) cost = cost ? cost * 0.85 + took * 0.15 : took;
-    const face = follow.face(faces[0] || null, now / 1000), k = mask.w / W, frame = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
-    return { hands: follow.hands(hands, now / 1000), face, mask: { w: mask.w, h: mask.h, data: onlyPeople(mask, frame) }, took, on: eyes.delegate + (eyes.simple ? ' small' : '') };
+    const face = follow.face(faces[0] || null, now / 1000), k = mask.w / W, edges = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
+    const outline = { w: mask.w, h: mask.h, data: onlyPeople(mask, edges) }; zone = around(outline, W, H);
+    return { hands: follow.hands(hands, now / 1000), face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
   }
 
   // Graphics hardware is usually far quicker, but not everywhere, so both are timed and the better one stays.
-  const time = () => { const c = surface(640, 360), best = [Infinity, Infinity]; c.getContext('2d').fillRect(0, 0, 640, 360); for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.people.segmentForVideo(c, tick()).close(); const m = performance.now(); eyes.face.detect(c); eyes.hands.detect(c); if (i) { best[0] = Math.min(best[0], m - t); best[1] = Math.min(best[1], performance.now() - t); } } eyes.outline = best[0]; return best[1]; };
+  const time = () => { const c = surface(640, 360), best = [Infinity, Infinity]; c.getContext('2d').fillRect(0, 0, 640, 360); for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.people.segmentForVideo(c, tick()).close(); const m = performance.now(); eyes.face.detect(c); eyes.hands.detectForVideo(c, tick()); if (i) { best[0] = Math.min(best[0], m - t); best[1] = Math.min(best[1], performance.now() - t); } } eyes.outline = best[0]; return best[1]; };
   let quick = Infinity;
   if (!softwareOnly()) try { eyes = await all('GPU'); quick = time(); } catch (e) { console.warn(e); shut(eyes); eyes = null; }
   if (quick > 70) {
@@ -131,7 +151,7 @@ export async function openEyes() {
     try { return look(picture, wantFace); } catch (e) {
       if (eyes.delegate !== 'GPU') throw e;
       console.warn(e); shut(eyes);
-      eyes = await all('CPU'); time(); await lighten(); mask = null; faces = []; lastHands = []; lastFace = null; cost = 0; looks = 0;
+      eyes = await all('CPU'); time(); await lighten(); mask = null; faces = []; lastFace = null; cost = 0; looks = 0;
       return look(picture, wantFace);
     }
   };

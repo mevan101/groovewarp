@@ -18,7 +18,7 @@ export const GROUPS = {
   ],
   film: [
     pick('look', 'Film look', 'scene', { scene: 'From this time', silent: 'Black and white film', technicolor: 'Technicolor', sixties: 'Sixties film', seventies: 'Seventies film', vhs: 'VHS tape', camcorder: 'Camcorder', digicam: 'Early digital', filtered: 'Phone filter', clean: 'Clean' }),
-    range('strength', 'Look strength', 100, 0, 100), range('bright', 'Brightness', 0, -50, 50), range('contrast', 'Contrast', 0, -50, 50), range('colour', 'Colour', 0, -100, 100), range('warm', 'Warmth', 0, -50, 50), range('grain', 'Grain', 100, 0, 300), range('edge', 'Dark corners', 100, 0, 250),
+    pick('drawn', 'Drawn as', 'film', { film: 'As filmed', comic: 'Comic book', worlds: 'Colliding comic worlds' }), range('strength', 'Look strength', 100, 0, 100), range('bright', 'Brightness', 0, -50, 50), range('contrast', 'Contrast', 0, -50, 50), range('colour', 'Colour', 0, -100, 100), range('warm', 'Warmth', 0, -50, 50), range('grain', 'Grain', 100, 0, 300), range('edge', 'Dark corners', 100, 0, 250),
   ],
   extra: [
     pick('beat', 'On every beat', 'zoom', { none: 'Nothing', zoom: 'Zoom', shake: 'Shake', split: 'Colour split', flash: 'Flash', strobe: 'Mirror flip' }), range('beatPower', 'Beat strength', 45, 0, 100),
@@ -36,7 +36,9 @@ export const GROUPS = {
     pick('wordsStyle', 'Style', 'karaoke', { karaoke: 'Karaoke', box: 'Subtitles', type: 'Typed on tape', big: 'One big word at a time' }), pick('wordsEvery', 'Each line lasts', 0, { 0: 'Share out the video', 4: '4 beats', 8: '8 beats', 16: '16 beats' }),
     pick('wordsAt', 'Where', 'low', { low: 'Bottom', middle: 'Middle', top: 'Top' }), colour('wordsColour', 'Colour', '#ffe14d'), range('wordsSize', 'Size', 100, 60, 200),
   ],
-  // These three are for the live camera.
+  // These five are for the live camera.
+  hero: [pick('hero', 'What you turn into', 'scene', { scene: 'Suits the place', rock: 'Rock giant', ice: 'Ice', gold: 'Gold statue', light: 'Made of light', stars: 'Night sky' })],
+  mine: [pick('way', 'Your surroundings', 'mine', { mine: 'My own room changes', new: 'A new room behind me' }), range('change', 'How much my room changes', 100, 20, 100)],
   you: [range('reach', 'How much of you to keep', 60, 0, 100), range('sharp', 'Keep me sharp', 100, 0, 100)],
   hands: [
     pick('palette', 'Colours', 'neon', { neon: 'Neon', scene: 'From the scene', rainbow: 'Moving rainbow', gold: 'Gold', ice: 'Ice', fire: 'Fire', white: 'White light' }),

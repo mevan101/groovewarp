@@ -14,7 +14,9 @@ the scene it belonged to (disco, punk, golden-age hip-hop and so on), dresses th
 - One-tap styles, each shown on your own picture, and controls for people, film look, beat effects, things in the air, frames, cuts and titles
 - Undo, redo, a button that surprises you, and settings that are still there after closing the page
 - The year can stand behind the people
-- Live camera: the same clothes and places, a window to another decade, an energy ball, light strings, a finger piano, colour trails, tracking lines, sparks and air drawing, plus face effects. A recording can go straight on to the editor
+- Live camera that changes your own room instead of hiding it: the walls, floor and ceiling become the place, your furniture and lamps stay in its light, and it all stays put when the camera moves
+- 14 things for your hands to do live: step through a window to another decade, shoot webs, throw fire, call down lightning, hold up circles of light, turn into a rock giant, ice, gold, light or stars, punch in a comic book, and more
+- A live recording can go straight on to the editor
 - Tall, square or wide, in 720p or 1080p
 - Free, with no account and no watermark
 - Runs inside your browser, so your videos never leave your device
@@ -69,7 +71,8 @@ afterwards. Use it only on videos of adults who agreed.
   - `take.js`: hands a live recording to the editor
   - `live.html`, `live.js`: the live camera page
   - `tracker.js`, `look.js`, `look-worker.js`, `models/`: follow hands, the face and people with Google's MediaPipe, beside the page; `lib/hands.js` keeps them steady and reads hand signs
-  - `effects.js`: everything drawn on hands and faces
+  - `effects.js`, `powers.js`: everything drawn on hands and faces
+  - `makeover.js`, `room-finder.js`, `lib/room.js`: change the visitor's own room, find its walls and furniture, and follow how the camera moves
   - `convert.js`: turns files the browser can't read into ones it can, with ffmpeg
 - `sets/`: the 3D sets, the wardrobe and the dancer as Python code for Blender, and how to render them again
 - `colab/groovewarp.ipynb`: the clothing change

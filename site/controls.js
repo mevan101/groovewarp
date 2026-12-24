@@ -72,12 +72,12 @@ export function buildControls(root, group, get, onChange, skip = []) {
       const all = get(); if (input.value !== String(all[c.id])) input.value = all[c.id];
       out.textContent = input.value; if (input.type === 'range') fill(input);
       // A control that would do nothing right now stays out of the way.
-      row.hidden = (c.id === 'outlineColour' && all.outline === 'none') || (c.id === 'extraPower' && all.extra === 'none') || (c.id === 'beatPower' && all.beat === 'none') || (c.id === 'facePower' && ['none', 'glasses'].includes(all.face)) || (c.id === 'titleText' && all.titleKind !== 'own') || (group === 'title' && c.id !== 'titleKind' && all.titleKind === 'none') || (group === 'words' && c.id !== 'words' && !all.words.trim());
+      row.hidden = (c.id === 'hero' && document.body.dataset.mode !== 'hero') || (c.id === 'change' && all.way !== 'mine') || (c.id === 'blur' && all.way === 'mine' && document.body.classList.contains('live')) || (c.id === 'outlineColour' && all.outline === 'none') || (c.id === 'extraPower' && all.extra === 'none') || (c.id === 'beatPower' && all.beat === 'none') || (c.id === 'facePower' && ['none', 'glasses'].includes(all.face)) || (c.id === 'titleText' && all.titleKind !== 'own') || (group === 'title' && c.id !== 'titleKind' && all.titleKind === 'none') || (group === 'words' && c.id !== 'words' && !all.words.trim());
     };
     return { row, show };
   });
   const reset = make('button', { type: 'button', className: 'quiet', textContent: 'Reset these' });
   reset.onclick = () => { for (const c of list) onChange(c.id, DEFAULTS[c.id]); };
-  root.append(...parts.map((p) => p.row), reset);
+  root.append(...parts.map((p) => p.row), ...(['hero', 'mine'].includes(group) ? [] : [reset]));
   return () => parts.forEach((p) => p.show());
 }

@@ -185,7 +185,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
     async 'the background never hides a face, and nothing leaves the device'() {
       const [page, seen] = await open();
       // As if the person finder saw nobody at all: only the face tracker is left to keep the face in view.
-      await page.route('**/look.js', async (r) => { const x = await r.fetch(), s = await x.text(), t = s.replace('data: onlyPeople(mask, frame)', 'data: onlyPeople(mask, frame).fill(0)'); assert.notEqual(s, t); await r.fulfill({ response: x, body: t }); });
+      await page.route('**/look.js', async (r) => { const x = await r.fetch(), s = await x.text(), t = s.replace('data: onlyPeople(mask, edges)', 'data: onlyPeople(mask, edges).fill(0)'); assert.notEqual(s, t); await r.fulfill({ response: x, body: t }); });
       await page.route('**/live.js', async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('pen.setTransform(1, 0, 0, 1, 0, 0);', '$& window.drawn = [found.face?.[1]];') }); });
       await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
       await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
@@ -201,6 +201,18 @@ writeFileSync(at('bad.mp4'), 'not a video');
       const face = middle(real[0]), off = old[0].map((c) => apart(c, face)), room = apart(middle(real[1]), middle(old[1])); if (process.env.SHOW) console.log(face, off, room);
       assert.ok(room > 60, `the room is changed (${room})`); assert.ok(off.filter((d) => d < 110).length >= 7, `the face is still there (${off})`);
       assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
+    },
+    async 'stepping through, full screen and every hand power, without hands'() {
+      const [page, seen] = await open();
+      await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
+      await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
+      const step = page.locator('#step'); assert.equal(await step.textContent(), 'Step through'); await step.click(); assert.equal(await step.textContent(), 'Back to today');
+      await page.keyboard.press('f'); await page.waitForFunction(() => document.body.classList.contains('full') || document.fullscreenElement); assert.equal(await page.textContent('#full'), 'Smaller');
+      await page.evaluate(() => document.querySelector('#full').click()); await page.waitForFunction(() => !document.body.classList.contains('full') && !document.fullscreenElement);
+      await step.click(); assert.equal(await step.textContent(), 'Step through');
+      for (const m of ['web', 'fire', 'bolt', 'magic', 'comic', 'hero']) { await page.check(`[value=${m}]`, { force: true }); assert.equal(await step.isVisible(), m === 'hero'); await page.waitForTimeout(300); }
+      await step.click(); assert.equal(await step.textContent(), 'Change back'); assert.ok(await page.isVisible('[data-group=hero] select'));
+      await page.click('#checking summary'); await page.waitForFunction(() => /Hands.*Face.*Light.*Speed.*Your room/.test(document.querySelector('#check').textContent), null, { timeout: 8000 }); assert.deepEqual([...seen.hosts], [`localhost:${PORT}`]); assert.deepEqual(seen.errors, []);
     },
     async 'live page follows a face, takes a song and records'() {
       const [page, seen] = await open();

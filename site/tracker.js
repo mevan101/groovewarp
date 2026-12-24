@@ -12,6 +12,11 @@ export async function startTracker() {
   if (await roomy()) try { return await beside('open'); } catch (e) { console.warn(e); }
   try { const look = await (await import('./look.js')).openEyes(); return Object.assign(async (canvas, face) => look(canvas, face), { mesh: look.mesh }); } catch (e) { console.warn(e); throw new Error(TROUBLE); }
 }
+// What each part of the room is. It works beside the hands, so they never have to wait for it. Without it the page still works.
+export async function startRoom() {
+  if (await roomy()) try { return await beside('room'); } catch (e) { console.warn(e); }
+  return null;
+}
 // The same for uploaded videos, where it also says what is clothes.
 export async function startStudio() {
   if (await roomy()) try { return await beside('studio'); } catch (e) { console.warn(e); }
