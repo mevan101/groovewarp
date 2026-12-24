@@ -126,7 +126,7 @@ test('the beat of music in the room is followed, and noise is not taken for musi
 test('hits: every year has its songs, each with a real scene, and they can be found by song, singer and decade', () => {
   assert.equal(FIRST, 1920); assert.equal(LAST, 2024);
   const ids = new Set(SCENES.map((s) => s.id));
-  for (let y = FIRST; y <= LAST; y++) assert.ok(findHits('', y).length >= (y < 1946 ? 5 : 30), `${y}: ${findHits('', y).length}`);
+  for (let y = FIRST; y <= LAST; y++) assert.ok(findHits('', y).length >= (y < 1946 ? 30 : y < 1956 ? 40 : 50), `${y}: ${findHits('', y).length}`);
   for (const h of HITS) { assert.ok(h.title && h.by && ids.has(h.scene), JSON.stringify(h)); assert.ok(!h.bpm || (h.bpm >= 40 && h.bpm <= 240), JSON.stringify(h)); }
   assert.equal(new Set(HITS.map((h) => `${h.title}|${h.by}`.toLowerCase())).size, HITS.length, 'no song is in it twice');
   assert.equal(findHits('waterloo abba', 1990)[0].title, 'Waterloo'); assert.ok(findHits('beyonce', 1990).length > 5); assert.ok(findHits('madonna 80s', 1990).every((h) => h.by === 'Madonna' && h.year < 1990)); assert.equal(findHits('zzzz', 1990).length, 0);

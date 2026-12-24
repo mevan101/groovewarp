@@ -6,7 +6,7 @@ Take your videos and photos back to the time of a song. Pick a song, and Groovew
 the scene it belonged to (disco, punk, golden-age hip-hop and so on), dresses the people for it, puts them in a place from that time, cuts on the beat and makes it look like it was filmed back then.
 
 - Hats, glasses, jewellery and moustaches from the 1920s to today, as 3D models that follow every face. Each person can wear something else
-- Over 6,000 hits from 1920 to 2024 to pick by year, song or singer, with 30 or more for every year, 40 or more since 1946 and 50 or more since 1956. A hit sets the year and the scene, the page hears its beat while you play it, and you add the real song in TikTok or Instagram. No recording is copied
+- Over 6,300 hits from 1920 to 2024 to pick by year, song or singer, with 30 or more for every year, 40 or more since 1946 and 50 or more since 1956. A hit sets the year and the scene, the page hears its beat while you play it, and you add the real song in TikTok or Instagram. No recording is copied
 - 81 free tracks from the 1920s to today are built in, all public domain, CC0 or free with credit. Among them are 31 real hits from 1920 to 1925, by Bessie Smith, Fanny Brice, Paul Whiteman, George Gershwin and others, which are old enough to be free in the United States. You can also use your own song
 - 24 places, from a jazz cellar to a festival, each a 3D set built for this site, with lights that change on the beat. Or use your own picture
 - 185 scenes and 231 music styles to pick from, from tango and qawwali to grime and amapiano
