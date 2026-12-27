@@ -91,7 +91,9 @@ export async function openEyes() {
       const px = small.a.getContext('2d').getImageData(0, 0, w, h).data, k = w / picture.width, tone = (i) => { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], y = r * 0.3 + g * 0.59 + b * 0.11 + 12; return [r / y, b / y]; };
       const cheek = [50, 280, 151].map((n) => tone(Math.min(h - 1, Math.max(0, Math.round(f[n].y * k))) * w + Math.min(w - 1, Math.max(0, Math.round(f[n].x * k))))), mine = [0, 1].map((n) => cheek.map((c) => c[n]).sort((a, b) => a - b)[1]);
       const [x0, x1, y0, y1] = [f[234].x, f[454].x, f[10].y, f[152].y].map((v) => v * k), edge = Math.abs(x1 - x0) * 0.2;
-      for (let i = 0; i < data.length; i++) if (data[i] > 60) { const x = i % w, y = (i - x) / w, t = tone(i); kind[i] = x > Math.min(x0, x1) - edge && x < Math.max(x0, x1) + edge && y > y0 - edge && y < y1 + edge * 2 ? 3 : Math.abs(t[0] - mine[0]) < 0.13 && Math.abs(t[1] - mine[1]) < 0.13 ? 2 : 0; }
+      // Hair is what is beside the head, and whatever has the colour of the spot just above the forehead.
+      const over = Math.round(y0 - (y1 - y0) * 0.12) * w + Math.round((x0 + x1) / 2), hair = over >= 0 && over < data.length && data[over] > 120 ? [px[over * 4], px[over * 4 + 1], px[over * 4 + 2]] : null;
+      for (let i = 0; i < data.length; i++) if (data[i] > 60) { const x = i % w, y = (i - x) / w, t = tone(i); kind[i] = x > Math.min(x0, x1) - edge && x < Math.max(x0, x1) + edge && y > y0 - edge && y < y1 + edge * 2 ? 3 : Math.abs(t[0] - mine[0]) < 0.13 && Math.abs(t[1] - mine[1]) < 0.13 ? 2 : (y < y1 + edge && x > Math.min(x0, x1) - edge * 4 && x < Math.max(x0, x1) + edge * 4) || (hair && Math.hypot(px[i * 4] - hair[0], px[i * 4 + 1] - hair[1], px[i * 4 + 2] - hair[2]) < 26 && y < y1 + (y1 - y0) * 1.2) ? 1 : 0; }
     }
     return { w, h, data, kind, simple: true };
   };
@@ -126,7 +128,8 @@ export async function openEyes() {
     }
     const now = performance.now(), took = now - began; if (++looks > 3) cost = cost ? cost * 0.85 + took * 0.15 : took;
     const face = follow.face(faces[0] || null, now / 1000), k = mask.w / W, edges = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
-    const outline = { w: mask.w, h: mask.h, data: onlyPeople(mask, edges) }; zone = around(outline, W, H);
+    const data = onlyPeople(mask, edges), worn = new Uint8ClampedArray(data.length); for (let i = 0; i < worn.length; i++) { const k = mask.kind[i]; worn[i] = k === 1 || k === 2 || k === 3 ? 0 : data[i]; } // clothes: whatever of them isn't hair, skin or face
+    const outline = { w: mask.w, h: mask.h, data, worn }; zone = around(outline, W, H);
     return { hands: follow.hands(hands, now / 1000), face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
   }
 

@@ -6,9 +6,12 @@ import { findBeats, RATE } from './lib/beats.js';
 import { Doorway, Hold, handShape, isHeart, middle, palmSize, shapeOf, windowOf } from './lib/hands.js';
 import { Anchor, LINES, Motion, STILL, between, edges, go, undo } from './lib/room.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
-import { PLAIN, outfit, tidyWear } from './lib/wardrobe.js';
+import { ITEMS, PLAIN, outfit, tidyWear } from './lib/wardrobe.js';
+import { poseOf } from './lib/pose.js';
+import { Bodies } from './lib/body.js';
+import { Tailor } from './tailor.js';
 import { buildControls, buildPresets, buildTabs, buildWardrobe, card, naked } from './controls.js';
-import { Dresser, lightOn, softly } from './dress.js';
+import { Dresser, faceShape, lightOn, softly } from './dress.js';
 import { Stage, motion } from './stage.js';
 import { Effects, PALETTES, glowLine, light as glowAt } from './effects.js';
 import { Powers } from './powers.js';
@@ -120,21 +123,30 @@ buildPresets($('presets'), Object.keys(PRESETS), (n) => setFx(usePreset(state.fx
 // ---- Clothes of the time ----
 const slots = buildWardrobe($('slots'), (change) => { state.wear = { ...state.wear, ...change }; dressUp(); try { localStorage.setItem('live-wear', JSON.stringify([state.wear])); } catch { /* private mode */ } });
 let worn = [], light = null;
+const bodies = new Bodies(), isCloth = (w) => ITEMS[w.id].slot === 'body', seenLegs = { bare: 0, covered: 0 }; let legs = '', fitted = null;
 $('shuffle').onclick = () => { if (naked(state.wear)) state.wear = { ...PLAIN }; else state.mix++; dressUp(); };
 // Works out what to put on, and fetches it. Until it is there, the old clothes stay on.
 let fitting = 0;
 async function dressUp() {
-  const run = ++fitting, year = state.scene.decade, next = outfit(state.scene, year + 5, 0, state.wear, state.mix);
+  const run = ++fitting, year = state.scene.decade, next = outfit(state.scene, year + 5, 0, state.wear, state.mix, legs);
   slots({ scene: state.scene, year: year + 5, choice: state.wear, mix: state.mix });
-  if (stage && next.length) try { await (stage.dresser ||= new Dresser(stage)).load(next.map((w) => w.id)); } catch (e) { if (run === fitting) hint(e.message); return; }
+  if (stage && next.length) try { await (stage.dresser ||= new Dresser(stage)).load(next.filter((w) => !isCloth(w)).map((w) => w.id)); if (next.some(isCloth)) stage.tailor ||= new Tailor(stage); } catch (e) { if (run === fitting) hint(e.message); return; }
   if (run === fitting) worn = next;
 }
 // Puts them on whoever is in the picture that was just handed to the stage.
 function putOn(picture) {
-  if (!found.face || !worn.length || !stage.dresser) { light = null; return; }
-  light = softly(light, lightOn(picture, found.face, picture.width, picture.height));
-  stage.dress([{ points: found.face, show: 1, light, wear: worn }], found.hands);
+  const { face, hands, mask } = found, cloth = stage.tailor && worn.find(isCloth), now = performance.now() / 1000;
+  if (!worn.length || !stage.dresser || (!face && !bodies.known.length)) { light = null; return; }
+  if (face) light = softly(light, lightOn(picture, face, picture.width, picture.height));
+  // Clothes hang from where the neck is, which only has to be worked out once for each look.
+  if (cloth && mask?.worn && fitted?.found !== found) {
+    fitted = { found, list: bodies.see(face ? [{ who: 0, seen: true, pose: poseOf(faceShape(), face) }] : [], squared(mask), 256, [picture.width, picture.height], now, () => 1).filter((b) => b.who === 0) };
+    const l = fitted.list[0]?.legs; if (l && seenLegs.bare + seenLegs.covered < 40) { seenLegs[l]++; const sure = seenLegs.bare * 2 > seenLegs.covered ? 'bare' : 'covered'; if (sure !== legs && seenLegs.bare + seenLegs.covered > 7) { legs = sure; dressUp(); } }
+  }
+  stage.dress(face ? [{ points: face, show: 1, light, wear: worn.filter((w) => !isCloth(w)) }] : [], hands, cloth && fitted ? fitted.list.map((b) => ({ ...b, level: light?.level ?? 0.9, cloth, tie: !worn.some((w) => ITEMS[w.id].slot === 'neck') })) : [], now);
 }
+// The outlines in a square, which is how the bodies are followed.
+function squared({ w, h, data, worn: cloth }) { const n = 256, person = new Uint8Array(n * n), on = new Uint8Array(n * n); for (let y = 0; y < n; y++) { const row = Math.floor(((y + 0.5) / n) * h) * w; for (let x = 0; x < n; x++) { const i = row + Math.floor(((x + 0.5) / n) * w); person[y * n + x] = data[i]; on[y * n + x] = cloth[i]; } } return { person, worn: on }; }
 
 setFx({}); setScene(state.scene, false);
 
@@ -183,7 +195,7 @@ $('file').onchange = (e) => e.target.files[0] && begin(async () => {
 // ---- The visitor's own room ----
 const room = { find: null, busy: false, last: -9e9, took: 0, run: 0, at: STILL, motion: new Motion(), anchor: new Anchor() }, tiny = canvas(), look = canvas();
 // A new camera or video is a new room.
-function newRoom() { room.run++; room.motion = new Motion(); room.anchor = new Anchor(); room.at = STILL; room.last = -9e9; if (stage?.makeover) stage.makeover.known = 0; }
+function newRoom() { room.run++; room.motion = new Motion(); room.anchor = new Anchor(); room.at = STILL; room.last = -9e9; if (stage?.makeover) stage.makeover.known = 0; bodies.cut(); fitted = null; seenLegs.bare = seenLegs.covered = 0; }
 // How the camera has moved since the last picture. People move by themselves, so the parts with people in them don't count.
 function followRoom() {
   const k = 128 / Math.max(cam.width, cam.height), w = Math.round((cam.width * k) / 4) * 4, h = Math.round((cam.height * k) / 4) * 4; if (tiny.width !== w || tiny.height !== h) { tiny.width = w; tiny.height = h; }
@@ -216,7 +228,7 @@ const film = (c) => { const g = c.getContext('2d'); g.setTransform(mirrored ? -1
 function trace({ mask, hands, face }) {
   if (outline.width !== mask.w || outline.height !== mask.h) { outline.width = mask.w; outline.height = mask.h; }
   const g = outline.getContext('2d'), pic = g.createImageData(mask.w, mask.h); let n = 0;
-  for (let i = 0; i < mask.data.length; i++) { pic.data[i * 4] = 255; pic.data[i * 4 + 3] = mask.data[i]; if (mask.data[i] > 127) n++; }
+  for (let i = 0; i < mask.data.length; i++) { pic.data[i * 4] = 255; pic.data[i * 4 + 1] = mask.worn[i] ? 255 : 0; pic.data[i * 4 + 3] = mask.data[i]; if (mask.data[i] > 127) n++; }
   alone = n < mask.data.length * 0.014 && !hands.length && !face; if (!alone) metAt = performance.now();
   g.putImageData(pic, 0, 0); g.save(); g.scale(mask.w / cam.width, mask.h / cam.height); g.fillStyle = g.strokeStyle = '#f00';
   hands.forEach((h) => handShape(g, h));
@@ -231,7 +243,7 @@ async function watch() {
     try { found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
     shapes = found.hands.map(shapeOf); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
-    seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); putOn(seen); stage.people(outline, true, 0.1); seenAt = fresh;
+    seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); putOn(seen); seenAt = fresh;
     learnRoom();
     if (state.mode === 'trail') fx.remember(seen, outline, hues(performance.now() / 1000));
     act(performance.now() / 1000); hint();
@@ -326,7 +338,8 @@ function show(ms) {
   // Their own room is changed either way, also when it is empty.
   const lost = alone && performance.now() - metAt > 700 && f.way !== 'mine', cut = found.mask && state.set && placeName() && !lost ? 1 : 0;
   // On a slow device that one is shown too, or everything drawn on a face or hand would trail behind it.
-  const late = found.took > 90, newest = late ? seen : layer;
+  // So it is with new clothes, which have to lie exactly on the old ones.
+  const late = found.took > 90 || !!(stage.tailor && fitted?.list.length && worn.some(isCloth)), newest = late ? seen : layer;
   if ((!cut || today) && !late) film(layer); else if (today) layer.getContext('2d').drawImage(seen, 0, 0, layer.width, layer.height);
   if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
   const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));

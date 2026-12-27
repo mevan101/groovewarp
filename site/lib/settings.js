@@ -12,6 +12,7 @@ export const GROUPS = {
     range('light', 'Light from the room', 60, 0, 100), range('shadow', 'Shadow', 60, 0, 100), range('mirror', 'Shine on the floor', 45, 0, 100), range('soft', 'Soft edges', 35, 0, 100),
   ],
   room: [
+    pick('keep', 'The room you filmed in', 'auto', { auto: 'Whatever suits the clip', mine: 'Keep it and change it to that time', new: 'Swap it for the new place' }),
     range('blur', 'Blur the background', 12, 0, 100), range('roomLight', 'Room brightness', 100, 30, 170), range('swap', 'Lights change on the beat', 100, 0, 100),
     pick('framing', 'Camera distance', 'mixed', { mixed: 'Wide, medium and close', wide: 'Always wide', close: 'Mostly close' }),
     pick('move', 'Camera move', 'push', { none: 'Still', push: 'Slow push in', drift: 'Drift side to side', sway: 'Sway like handheld' }),

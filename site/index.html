@@ -86,13 +86,13 @@
       <div class="page" id="page-wardrobe" data-tab="Clothes" hidden>
         <div class="who" id="who" role="radiogroup" aria-label="Who to dress" hidden></div>
         <p class="note" id="wearNote" role="status"></p>
-        <div class="pair"><button type="button" id="shuffle">Another outfit</button><button type="button" class="quiet" id="undress">Take it all off</button></div>
+        <div class="pair"><button type="button" id="shuffle">Another outfit</button><button type="button" class="quiet" id="undress">As they were</button></div>
         <div id="slots"></div>
-        <div class="rows"><label class="tick"><input type="checkbox" id="ownColour">Pick the colour of hats, frames and ties</label><label id="wearColourWrap" hidden>Colour<input type="color" id="wearColour" value="#c0392b"></label></div>
+        <div class="rows"><label class="tick"><input type="checkbox" id="ownColour">Pick the colour of the clothes, hat and frames</label><label id="wearColourWrap" hidden>Colour<input type="color" id="wearColour" value="#c0392b"></label></div>
         <details class="more"><summary>What this scene wore</summary><dl id="details"></dl></details>
         <details class="more">
-          <summary>Change whole outfits, dresses and suits too</summary>
-          <p class="note">This page adds hats, glasses, jewellery and moustaches. For full dresses and suits, run your clip through our free Google Colab notebook first.</p>
+          <summary>Change the shape of clothes and hair too</summary>
+          <p class="note">This page puts new cloth on the clothes people already wear, so sleeves and skirts keep their length and hair stays as it is. To change those too, run your clip through our free Google Colab notebook first. It is slow, and small: up to 480 lines high.</p>
           <ol>
             <li><a href="https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb" target="_blank" rel="noopener">Open the notebook in Google Colab</a> and pick the free T4 GPU.</li>
             <li>Paste in the description below and run it on a clip of adults who agreed.</li>

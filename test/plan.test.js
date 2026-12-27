@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { closeUps, crowded, dropSpecks, fitBox, fitSize, footing, framing, headSpots, makePlan, momentAt, onlyIn, outSize, pickReveal, soloists, standIn, tallness, timeWords, titleSpot, titleTime, towardsPeople, turnOf, whereabouts, wordsAt } from '../site/lib/plan.js';
+import { agree, closeUps, crowded, dropSpecks, fitBox, fitSize, footing, framing, headSpots, makePlan, momentAt, onlyIn, outSize, pickReveal, reframe, soloists, standIn, tallness, timeWords, titleSpot, titleTime, towardsPeople, turnOf, whereabouts, wordsAt } from '../site/lib/plan.js';
 import { click, dir, ff, pcm } from './helpers.js';
 
 const base = { durations: [14], seconds: 8, beatsPerCut: 4, reveal: false };
@@ -25,12 +25,22 @@ test('without a song the tapped tempo does it', async () => {
 
 test('starts as today, then goes back on a beat with the title', async () => {
   const p = await makePlan({ ...base, bpm: 120, reveal: true });
-  assert.equal(p.revealAt, 2);
+  assert.equal(p.revealAt, 1);
   assert.ok(pickReveal(3, [], 4) < 1.6, 'most of a short video is in the past');
-  const before = momentAt(p, 1.9), at = momentAt(p, 2.001), half = momentAt(p, 2.25), after = momentAt(p, 3), late = momentAt(p, 2 + titleTime(8) + 0.5);
+  const before = momentAt(p, 0.9), at = momentAt(p, 1.001), half = momentAt(p, 1.25), after = momentAt(p, 2), late = momentAt(p, 1 + titleTime(8) + 0.5);
   assert.deepEqual([before.old, before.title], [false, 0]);
   assert.ok(at.old && at.warp < 0.05 && half.warp > 0.2 && half.warp < 0.9, 'the past opens up from the middle');
   assert.deepEqual([after.title, after.warp, late.title], [1, 1, 0]);
+});
+
+test('the opening is short, however long the video is', () => {
+  for (const d of [3, 5, 8, 15, 60]) for (const gap of [0.35, 0.5, 0.8]) { const beats = Array.from({ length: 200 }, (_, i) => i * gap), at = pickReveal(d, beats, 4); assert.ok(at >= 0.4 && at <= 1.6 && at <= Math.max(0.7, d * 0.2) + 1e-9, `${d} ${gap} ${at}`); }
+});
+
+test('a wide clip in a tall video comes close enough to fill it, with everyone still in it', () => {
+  const one = reframe([720, 1280], [1280, 720], { x0: 0.6, x1: 0.75, y0: 0.2, y1: 1 }); assert.ok(one.h >= 1279 && one.x <= 0 && one.x + one.w >= 720 && one.x + 0.6 * one.w >= 0 && one.x + 0.75 * one.w <= 720);
+  const many = reframe([720, 1280], [1280, 720], { x0: 0.05, x1: 0.95, y0: 0.2, y1: 1 }); assert.ok(many.x + 0.05 * many.w >= -1 && many.x + 0.95 * many.w <= 721);
+  assert.deepEqual(reframe([720, 1280], [720, 1280], { x0: 0.1, x1: 0.9, y0: 0, y1: 1 }), { w: 720, h: 1280, x: 0, y: 0 }); assert.deepEqual(reframe([720, 1280], [1280, 720], null).w, 720);
 });
 
 test('the lights swap on every beat', async () => {
@@ -127,4 +137,14 @@ test('words light up one by one on the beat, and start after the way back in tim
   const at = (t) => wordsAt(lines, t); assert.equal(at(0.5), undefined);
   assert.ok(at(lines[0].from).lit >= 1 && at(lines[0].to - 0.01).lit === 3);
   assert.deepEqual(timeWords('  \n', p), []);
+});
+
+test('two people finders: gaps in a person are filled, but a table or a chair does not become part of them', () => {
+  const N = 64, box = (list) => { const m = new Float32Array(N * N); for (const [x0, y0, x1, y1, v = 1] of list) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * N + x] = v; return m; }, at = (m, x, y) => m[y * N + x];
+  // Both see a person. One misses a big print on the chest, the other takes a table for a part of them.
+  const one = box([[24, 10, 40, 60], [28, 26, 36, 38, 0]]), two = box([[24, 10, 40, 60], [40, 44, 62, 52]]), sum = agree(one, two, N);
+  assert.ok(at(sum, 32, 32) > 0.9, 'the print is part of them'); assert.ok(at(sum, 55, 48) < 0.35, 'the table is not'); assert.ok(at(sum, 30, 20) > 0.9);
+  // Someone that only one of them can see counts if there is skin.
+  const far = box([[4, 20, 12, 44]]), skin = box([[6, 20, 10, 26]]);
+  assert.ok(at(agree(far, box([]), N, skin), 8, 30) > 0.9); assert.ok(at(agree(far, box([]), N, box([])), 8, 30) < 0.35);
 });

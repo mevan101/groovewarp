@@ -14,7 +14,7 @@ void main() { vec4 n = texture(now, vec2(uv.x, 1. - uv.y)); o = vec4(mix(vec2(n.
 // Positions are measured from the top left, in parts of the picture.
 const PLACE = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D frame, mask, place0, place1, title, plate; uniform float bare; uniform vec4 box; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
+uniform sampler2D frame, mask, place0, place1, title, plate; uniform float bare, glued; uniform vec4 box; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
 uniform vec4 heroAt; uniform int heroKind; uniform float hero, time; uniform float cut, pulse, swap, light, shadow, softness, roomLight, glow, line, sticker, copies, behind, firm, worn, feet, shine; uniform bool cover;
 vec2 inBox(vec2 q) { return (q - box.xy) / box.zw; }
 float inside(vec2 q) { vec2 e = step(vec2(0.), q) * step(q, vec2(1.)); return e.x * e.y; }
@@ -72,7 +72,7 @@ void main() {
   vec2 q = vec2(uv.x, 1. - uv.y), f = inBox(q); vec3 c; float who = 0.;
   if (cut > 0.) {
     // When the camera comes closer, the place grows less than the people in front of it.
-    vec2 b = (q / shot.z + shot.xy - .5) / cam.z + .5 + cam.xy; vec3 bg;
+    vec2 b = glued > 0. ? clamp(f, 0., 1.) : (q / shot.z + shot.xy - .5) / cam.z + .5 + cam.xy; vec3 bg;
     bg = room(b, 0.);
     bg *= roomLight * (1. + pulse * .13);
     if (behind > 0.) { vec4 t = texture(title, (q / shot.z + shot.xy - .5) + .5); bg = bg * (1. - t.a * behind) + t.rgb * behind; }
@@ -313,7 +313,11 @@ export class Stage {
   }
   picture(source) { this.load(this.t.frame, source, true); this.frame = [source.width, source.height]; this.dressed = null; }
   // Puts clothes of the time on the people in the picture: a list of { points, show, light, wear }, points in its own pixels.
-  dress(people, hands) { this.dressed = people?.length && this.dresser ? this.dresser.draw(this.t.frame, ...this.frame, people, hands) : null; }
+  // `bodies`: who gets new cloth, and where (see tailor.js). That needs the outline of this same picture, so people() comes first.
+  dress(people, hands, bodies = [], time = 0) {
+    const size = this.frame, sewn = bodies.length && this.tailor ? this.tailor.draw(this.t.frame, this.masks[0].tex, ...size, bodies, time) : null;
+    this.dressed = (people?.length && this.dresser ? this.dresser.draw(sewn || this.t.frame, ...size, people, hands) : null) || sewn;
+  }
   // `follow` is false for the first picture of a shot, which has nothing to do with the one before.
   // `keep` is how much of the last outline stays, against flicker.
   people(mask, follow = true, keep = 0.22) {
@@ -345,19 +349,19 @@ export class Stage {
   // feet are, or 0 when they can't be seen. bare: without the clothes of the time. tone: [black, strength], which takes the haze out of a pale clip.
   draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, titleAge = 9, behind = false, border = false, words = false, wordsPop = 1, white = 0, time = 0, since = null, count = 0, shot = null, feet = 0, tone = [0, 1], firm = 0.55, sharp = 0, bare = false, room = null, hero = null, drawn = 0 }, to = null) {
     const W = this.canvas.width, H = this.canvas.height, m = look ? motion(fx, { time, pulse, beat, since, cut: count }) : motion(DEFAULTS, { time: 0, pulse: 0, beat: 0 });
-    const back = cut && behind;
+    const back = cut && behind, glued = !!room?.glued; // glued: the changed room lies exactly over the clip, wherever that goes
     if (room) m.cam = [0, 0, 1]; // the visitor's own room moves with the camera, so nothing is added
     // The people move a little more than the wall behind them, which gives depth.
-    const z = cut && !room ? (fx.size / 100) * (1 + (m.cam[2] - 1.03) * 0.45) : 1; let w = box.w * z, h = box.h * z, x = box.x + (box.w - w) / 2 + (cut ? (fx.x / 100 - m.cam[0] * 1.7) * W : 0), y = box.y + box.h - h + (cut ? (fx.y / 100) * H + (z > 1 ? (h - box.h) * 0.45 : 0) : 0), far = [0, 0, 1];
+    const z = cut && !room ? (fx.size / 100) * (1 + (m.cam[2] - 1.03) * 0.45) : 1; let w = box.w * z, h = box.h * z, x = box.x + (box.w - w) / 2 + (cut && !glued ? (fx.x / 100 - m.cam[0] * 1.7) * W : 0), y = box.y + box.h - h + (cut && !glued ? (fx.y / 100) * H + (z > 1 ? (h - box.h) * 0.45 : 0) : 0), far = [0, 0, 1];
     if (shot) {
       const { zoom, from, to: land } = shot, less = 1 + (zoom - 1) * 0.5, keep = (a, b) => Math.min(1 - 1 / less, Math.max(0, a - b / less));
       x = land[0] * W + (x - from[0] * W) * zoom; y = land[1] * H + (y - from[1] * H) * zoom; w *= zoom; h *= zoom; far = [keep(from[0], land[0]), keep(from[1], land[1]), less];
-      if (!cut) { if (w >= W) x = Math.min(0, Math.max(W - w, x)); if (h >= H) y = Math.min(0, Math.max(H - h, y)); }
+      if (!cut || glued) { if (w >= W) x = Math.min(0, Math.max(W - w, x)); if (h >= H) y = Math.min(0, Math.max(H - h, y)); }
     }
     const soft = cut && fx.blur > 2 && (!room || room.whole) ? this.lens(Math.min(100, fx.blur * (shot ? 1 + (shot.zoom - 1) * 0.8 : 1)), W, H) : [this.t.place0, this.t.place1];
-    const [place0, place1] = room ? [0, 1].fill(this.makeover.draw(room, { frame: this.t.frame, mask: this.masks[0].tex, places: soft, swap: lightsAt(beat, pulse, fx.swap / 100), pulse: pulse * (fx.swap / 100), W, H })) : soft, pop = titleAge < 0.35 ? 1 + 0.3 * (1 - titleAge / 0.35) ** 3 : 1 + 0.025 * pulse;
+    const [place0, place1] = room ? [0, 1].fill(this.makeover.draw(room, { frame: this.t.frame, mask: this.masks[0].tex, places: soft, swap: lightsAt(beat, pulse, fx.swap / 100), pulse: pulse * (fx.swap / 100), W: glued ? frameSize[0] : W, H: glued ? frameSize[1] : H })) : soft, pop = titleAge < 0.35 ? 1 + 0.3 * (1 - titleAge / 0.35) ** 3 : 1 + 0.025 * pulse;
     this.run(this.pPlace, this.scene, {
-      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, plate: room ? this.makeover.plate.tex : this.t.title, bare: room ? 1 : 0, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
+      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, plate: room ? this.makeover.plate.tex : this.t.title, bare: room ? 1 : 0, glued: glued ? 1 : 0, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
       hero: hero?.power || 0, heroKind: hero?.kind || 0, heroAt: hero?.at || [0.5, 0.4, 0.3, 0], time: time % 600,
       pulse: pulse * (fx.swap / 100), swap: lightsAt(beat, pulse, fx.swap / 100), light: fx.light / 100, shadow: (fx.shadow / 100) * (room && !room.whole ? 0.4 : 1), softness: fx.soft / 100, roomLight: fx.roomLight / 100, copies: fx.copies, firm,
       glow: fx.outline === 'glow' ? 1 : 0, line: fx.outline === 'line' ? 1 : 0, sticker: fx.outline === 'sticker' ? 1 : 0, title: this.t.title, behind: back ? title : 0, glowColour: rgb(fx.outlineColour),

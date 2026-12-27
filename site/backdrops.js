@@ -37,7 +37,7 @@ export async function getPlace(name, w, h) {
   const own = cache.get(name), key = own ? name : `${name}-${w >= h ? 'wide' : 'tall'}`;
   if (!cache.has(key)) cache.set(key, Promise.all([0, 1].map((b) => fetchPicture(new URL(`./places/${key}-${b}.webp`, import.meta.url).href))).catch(() => { cache.delete(key); throw new Error("Couldn't load that place. Check your connection and try again."); }));
   const two = await cache.get(key);
-  return { key: `${key}${w}x${h}`, draw: (W, H, beat) => cover(two[beat], W, H) };
+  return { key: `${key}${w}x${h}`, name, draw: (W, H, beat) => cover(two[beat], W, H) };
 }
 function cover(image, w, h) {
   const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { alpha: false }), iw = image.naturalWidth || image.width, ih = image.naturalHeight || image.height, k = Math.max(w / iw, h / ih);

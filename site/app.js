@@ -2,7 +2,7 @@ import { SCENES, pickScene, describeScene } from './lib/eras.js';
 import { STYLES } from './lib/more-scenes.js';
 import { TRACKS, LICENCES, trackUrl } from './lib/music.js';
 import { DEFAULTS, PRESETS, tidy, usePreset } from './lib/settings.js';
-import { PLAIN, outfit, suits, tidyWear } from './lib/wardrobe.js';
+import { ITEMS, PLAIN, outfit, suits, tidyWear } from './lib/wardrobe.js';
 import { fetchClothes } from './dress.js';
 import { lookupSong } from './lib/song.js';
 import { MAX_CLIPS, lengthOf, outSize } from './lib/plan.js';
@@ -24,7 +24,7 @@ const last = stored('project') || {};
 // `wear`: what everyone wears, then what each person wears instead. `who`: 0 for everyone, or a person's number from 1.
 const state = { videos: [], at: 0, song: null, track: null, hit: null, picked: false, source: 'track', scene: null, place: 'scene', shape: 'original', busy: false, uploads: 0, tab: 'music', wear: tidyWear(last.wear), who: 0, mix: 0, fx: tidy(last.fx || stored('settings')) };
 // Seconds of work for each second of video, learned from the last one made on this device.
-let pace = Number(stored('speed')) || 2;
+let pace = Number(stored('speed')) || 0; // seconds of work for one second of video, as it went last time
 const player = new Player();
 
 const say = (el, text, bad = false) => { el.textContent = text; el.classList.toggle('bad', bad); };
@@ -54,8 +54,9 @@ function refresh() {
   player.bpm = tap && hasTempo ? bpm : state.source === 'track' ? state.track?.bpm || 120 : player.part?.bpm || 120;
   $('play').disabled = state.source === 'tap' || (state.source === 'file' && !state.song);
   if (state.busy || state.uploads) return;
-  const wait = Math.ceil((real * pace * (Number($('quality').value) > 720 ? 1.8 : 1)) / 60);
-  say($('status'), need || `${real < secs ? `The video will be ${real.toFixed(1)} seconds, because that's all the video or song you added. ` : ''}Takes roughly ${wait === 1 ? 'a minute' : `${wait} minutes`}, longer on a phone.`);
+  // Before the first video, how long the preview took says what this device can do.
+  const known = pace || (monitor?.speed ? ((monitor.speed * 1.2 + 45) * 30) / 1000 : 2), wait = Math.ceil((real * known * (Number($('quality').value) > 720 ? 1.8 : 1)) / 60);
+  say($('status'), need || `${real < secs ? `The video will be ${real.toFixed(1)} seconds, because that's all the video or song you added. ` : ''}Takes roughly ${wait === 1 ? 'a minute' : `${wait} minutes`}${pace || monitor?.speed ? ' on this device' : ', longer on a phone'}.`);
 }
 
 // ---- The monitor ----
@@ -67,7 +68,7 @@ const placeNow = async (quality = 720) => { const name = placeName(); return nam
 const fontNow = () => (state.fx.titleFont === 'scene' ? fontOf(state.scene) : state.fx.titleFont);
 const insetNow = () => ({ cinema: 0.07, tv: 0.05, polaroid: 0.04, film: 0.03 })[state.fx.frame] || 0;
 // What each person wears, by their number. Nothing at all if everything is off.
-const wearNow = () => { const { scene, wear, mix } = state, year = Number($('year').value); return (who) => outfit(scene, year, who, wear[who + 1] || wear[0], mix); };
+const wearNow = () => { const { scene, wear, mix } = state, year = Number($('year').value); return (who, legs) => outfit(scene, year, who, wear[who + 1] || wear[0], mix, legs); };
 async function showPreview() {
   if (!monitor?.ready) return;
   const run = ++wanted, today = $('today').getAttribute('aria-pressed') === 'true', scene = state.scene, year = $('year').value, demo = !state.videos.length;
@@ -80,7 +81,7 @@ async function showPreview() {
     next = 0; // a change shows at once, even on a slow device
     $('previewWrap').classList.remove('wait');
     $('preview').setAttribute('aria-label', demo ? `A dancer in ${PLACE_LABELS[placeName()] || 'the scene you picked'}` : today ? 'A moment from your video as it is today' : `A moment from your video as it would look in ${year}`);
-    say($('previewNote'), !place || demo ? '' : monitor.error ? monitor.error.message : !monitor.box ? 'Nobody is close enough to the camera to move, so it keeps its own background.' : monitor.floating ? "Someone sits behind a table, so they may seem to float when everyone is in the picture. 'Where I filmed' under Place avoids that." : '', !!monitor.error);
+    say($('previewNote'), !place || demo ? '' : monitor.error ? monitor.error.message : !monitor.box ? 'Nobody is close enough to the camera to move, so it keeps its own background.' : monitor.keeping && state.fx.keep === 'auto' ? `Someone here is partly hidden, by a table for example, so your own room changes to ${year} around them. Under Place you can swap it for a new place.` : '', !!monitor.error);
   } catch (e) { if (run === wanted) { $('previewWrap').classList.remove('wait'); say($('previewNote'), e.message, true); } }
 }
 let sheet = null;
@@ -93,11 +94,11 @@ let shown = null;
 async function openPreview() {
   const c = clip(); if (!c) return openDemo();
   shown = c; $('previewWrap').classList.add('wait'); $('today').hidden = false;
-  fetchClothes(Array.from({ length: 8 }, (_, i) => i).flatMap((who) => wearNow()(who).map((w) => w.id))).catch(() => {}); // so the first look is a dressed one
+  fetchClothes(Array.from({ length: 8 }, (_, i) => i).flatMap((who) => wearNow()(who).map((w) => w.id).filter((id) => ITEMS[id].slot !== 'body'))).catch(() => {}); // so the first look is a dressed one
   say($('previewNote'), c.photo ? 'Finding the people in the photo' : 'Finding the people');
   try {
     monitor ||= new Preview($('preview'));
-    if (await monitor.open(c, () => { buildWho(); samplesSoon(); })) { buildWho(); await showPreview(); }
+    if (await monitor.open(c, () => { buildWho(); samplesSoon(); refresh(); })) { buildWho(); await showPreview(); }
   } catch (e) { if (shown === c) { $('previewWrap').classList.remove('wait'); say($('previewNote'), e.message, true); } }
 }
 // ---- One tap styles, each shown on the visitor's own picture ----
@@ -119,7 +120,7 @@ requestAnimationFrame(function step(now) {
 });
 // The people can be moved by dragging them, and made bigger with the mouse wheel.
 let drag = null;
-const movable = () => monitor?.ready && placeName() && monitor.box;
+const movable = () => monitor?.ready && placeName() && monitor.box && !monitor.keeping;
 $('preview').onpointerdown = (e) => { if (!movable() || (e.pointerType === 'touch' && !$('preview').classList.contains('grab'))) return; drag = { x: e.clientX, y: e.clientY, fx: { ...state.fx } }; $('preview').setPointerCapture(e.pointerId); };
 $('preview').onpointermove = (e) => { if (!drag) return; const r = $('preview').getBoundingClientRect(), hold = (v) => Math.max(-50, Math.min(50, Math.round(v))); setFx({ x: hold(drag.fx.x + ((e.clientX - drag.x) / r.width) * 100), y: hold(drag.fx.y + ((e.clientY - drag.y) / r.height) * 100) }); };
 $('preview').onpointerup = $('preview').onpointercancel = () => { drag = null; };
@@ -234,7 +235,7 @@ function showScenes(preferred) {
     i.onchange = () => { state.scene = s; showDetails(); };
     l.style.backgroundImage = `url(${thumbUrl(placeFor(s))})`;
     t.textContent = s.label; t.style.fontFamily = `"${smallFont(fontOf(s))}", sans-serif`; if (['Press Start 2P', 'Limelight'].includes(fontOf(s))) t.className = 'wide';
-    const by = suits(s, year), pics = document.createElement('b'); pics.append(...[by.head[0], by.eyes[0] || by.neck[0]].filter(Boolean).map(itemPicture)); pics.setAttribute('aria-hidden', 'true');
+    const by = suits(s, year), pics = document.createElement('b'); pics.append(...[by.body[0], by.head[0] || by.eyes[0]].filter(Boolean).map(itemPicture)); pics.setAttribute('aria-hidden', 'true');
     l.append(i, pics, t); return l;
   }));
   const on = $('scenes').querySelector(':checked')?.parentElement;
@@ -513,7 +514,7 @@ $('ticks').replaceChildren(...[1920, 1940, 1960, 1980, 2000, 2020].map((y) => {
   return t;
 }));
 seg($('shapes'), 'shape', { original: 'As filmed', tall: 'Tall', square: 'Square', wide: 'Wide' }, (v) => { state.shape = v; showPreview(); keep(); });
-seg($('sources'), 'source', { hit: 'Hits', track: 'Free music', file: 'My song', tap: 'Beat' }, useSource); $('hearing').append(...hits.listener()); hits.show();
+seg($('sources'), 'source', { hit: 'Famous hits', track: 'Free music', file: 'My song', tap: 'Beat' }, useSource); $('hearing').append(...hits.listener()); hits.show();
 // On a phone the controls sit under the preview, so opening a tab also brings it into view.
 const panel = document.querySelector('.panel'), phone = matchMedia('(max-width: 980px)');
 new ResizeObserver(() => document.documentElement.style.setProperty('--screen', `${$('previewWrap').offsetHeight}px`)).observe($('previewWrap'));

@@ -5,7 +5,9 @@
 Take your videos and photos back to the time of a song. Pick a song, and Groovewarp finds the year it came out and
 the scene it belonged to (disco, punk, golden-age hip-hop and so on), dresses the people for it, puts them in a place from that time, cuts on the beat and makes it look like it was filmed back then.
 
-- Hats, glasses, jewellery and moustaches from the 1920s to today, as 3D models that follow every face. Each person can wear something else
+- 31 outfits from the 1920s to today, from pinstripe suits and beaded dresses to disco shirts, sequins, acid-wash denim and velour. The new cloth is drawn over the clothes people were filmed in and keeps their folds and light
+- Hats, glasses, jewellery and moustaches to go with them, as 3D models that follow every face. Each person can wear something else
+- People stay in the room they were filmed in if a table cuts them off, and the room itself changes to the time. Or ask for that with any clip
 - Over 6,300 hits from 1920 to 2024 to pick by year, song or singer, with 30 or more for every year, 40 or more since 1946 and 50 or more since 1956. A hit sets the year and the scene, the page hears its beat while you play it, and you add the real song in TikTok or Instagram. No recording is copied
 - 81 free tracks from the 1920s to today are built in, all public domain, CC0 or free with credit. Among them are 31 real hits from 1920 to 1925, by Bessie Smith, Fanny Brice, Paul Whiteman, George Gershwin and others, which are old enough to be free in the United States. You can also use your own song
 - 24 places, from a jazz cellar to a festival, each a 3D set built for this site, with lights that change on the beat. Or use your own picture
@@ -46,10 +48,10 @@ GitHub Pages is free but isn't allowed for commercial software, so move the site
 
 ## Whole outfits
 
-The site adds hats, glasses, jewellery and moustaches. It doesn't change dresses, suits or hair, because no free
-model that does this well runs inside a browser yet.
+The site gives clothes new cloth, but not a new shape: a T-shirt becomes a short-sleeved suit, trousers stay trousers, and hair
+stays as it is. No free model that changes those well runs inside a browser yet.
 [The Colab notebook](https://colab.research.google.com/github/mevan101/groovewarp/blob/main/colab/groovewarp.ipynb)
-changes clothes, hair and background on a free Google GPU, at up to 480p. Add its result to the app
+redraws clothes, hair and background on a free Google GPU, at up to 480p. Add its result to the app
 afterwards. Use it only on videos of adults who agreed.
 
 ## Where things are
@@ -69,6 +71,7 @@ afterwards. Use it only on videos of adults who agreed.
   - `backdrops.js`, `places/`: the 24 places, and which scene each one suits
   - `controls.js`, `player.js`: the sliders and tabs, and the music player
   - `studio.js`: finds people and faces in clips and photos with Google's MediaPipe, and keeps their outlines steady
+  - `tailor.js`, `lib/body.js`: where everybody's body is, and the cloth that is drawn on it
   - `dress.js`, `lib/pose.js`, `lib/wardrobe.js`, `wardrobe/`: how a face is turned, what was worn when, and the 3D models that are drawn on it
   - `title.js`: the lettering of each time, captions and frames
   - `take.js`: hands a live recording to the editor
@@ -87,8 +90,8 @@ makes real videos in Chromium and needs Playwright.
 ## Limits
 
 - Finding people works best with one to a few people fairly close to the camera. Groups further away work too but take longer, and very distant people can be cut out wrongly. Things they hold can disappear, and edges can be rough around hair and fast moves.
-- Clothes need a face that is turned to the camera at least a little. The live camera dresses one person at a time.
-- In a group shot, people who sit behind a table can seem to float. "Where I filmed" under Place avoids that.
+- New cloth keeps the shape of what people wear, such as short sleeves on a suit. Skin-coloured clothes can be missed, and a big print on a shirt can shine through a little. Hats and glasses need a face that is turned to the camera at least a little. The live camera dresses one person at a time.
+- Someone behind a table keeps the room they were filmed in, unless a new place is asked for. Then they can seem to float.
 - The 185 scenes share 24 places. They differ in clothes, lettering, colours and film look.
 - The Colab notebook has not been run on real footage yet.
 - Speed depends on the graphics chip. Keep the page open while it works.

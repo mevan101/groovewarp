@@ -48,23 +48,32 @@ export class Faces {
     for (const f of this.known) {
       let best = -1, near = wide(f.points) * (1 + 4 * Math.min(0.5, now - f.at));
       left.forEach((p, i) => { const d = Math.hypot(mid(p).x - mid(f.points).x, mid(p).y - mid(f.points).y); if (d < near) { near = d; best = i; } });
-      if (best >= 0) { const [p] = left.splice(best, 1); f.points = calm(f, p, Math.max(0.008, now - f.at), wide(p)); f.at = now; next.push(f); } else if (now - f.at < this.hold) next.push(f);
+      // Now and then a face comes out far too big, small or tilted. Heads don't change like that from one picture to the next,
+      // so it is only believed when it keeps saying so.
+      if (best >= 0 && now - f.at < 0.12 && (f.odd || 0) < 4) { const p = left[best], k = wide(p) / wide(f.points), roll = (q) => Math.atan2(q[454].y - q[234].y, q[454].x - q[234].x), d = Math.abs(roll(p) - roll(f.points)); if (k < 0.72 || k > 1.39 || Math.min(d, 6.2832 - d) > 0.7) { left.splice(best, 1); f.odd = (f.odd || 0) + 1; next.push(f); continue; } }
+      if (best >= 0) { const [p] = left.splice(best, 1); f.odd = 0; f.points = calm(f, p, Math.max(0.008, now - f.at), wide(p)); f.at = now; next.push(f); } else if (now - f.at < this.hold) next.push(f);
     }
+    // A face that was lost and one that was just found in the same spot belong to one person: only the new one stays.
+    const clash = (a, b) => Math.hypot(mid(a).x - mid(b).x, mid(a).y - mid(b).y) < 0.75 * Math.max(wide(a), wide(b));
+    for (let i = left.length - 1; i >= 0; i--) if (next.some((f) => f.at === now && clash(f.points, left[i])) || left.some((q, k) => k < i && clash(q, left[i]))) left.splice(i, 1);
+    for (let i = next.length - 1; i >= 0; i--) if (next[i].at !== now) { const k = left.findIndex((p) => clash(next[i].points, p)), over = next.some((f) => f.at === now && clash(f.points, next[i].points)); if (k >= 0) Object.assign(next[i], { points: left.splice(k, 1)[0], at: now, pace: 0 }); else if (over) next.splice(i, 1); }
     for (const p of left.sort((a, b) => mid(a).x - mid(b).x)) if (next.length < 6) next.push({ id: this.count++, points: p, at: now, pace: 0 });
     this.known = next;
-    return next.map((f) => ({ id: f.id, points: f.points, show: Math.min(1, Math.max(0, 1 - (now - f.at - this.hold * 0.55) / (this.hold * 0.45))) }));
+    return next.map((f) => ({ id: f.id, points: f.points, seen: f.at === now, show: Math.min(1, Math.max(0, 1 - (now - f.at - this.hold * 0.55) / (this.hold * 0.45))) }));
   }
 }
 // Knows people again after a cut by the colours of their clothes and hair, so the same person keeps the same hat.
 export class Cast {
-  constructor(near = 58) { this.near = near; this.people = []; this.ids = new Map(); }
+  constructor(near = 58) { this.near = near; this.people = []; this.ids = new Map(); this.backs = new Set(); }
   cut() { this.ids.clear(); }
-  // `id`: the number from Faces. `signs`: a few colour values. `here`: the people already seen in this picture.
-  who(id, signs, here = []) {
+  // `id`: the number from Faces. `signs`: a few colour values. `here`: the people already seen in this picture. `back`: only the back
+  // of the head shows. That can be a mistake, such as a raised arm, so a face goes to someone whose face is known before it goes to one of those.
+  who(id, signs, here = [], back = false) {
     if (this.ids.has(id)) return this.ids.get(id);
-    let best = -1, near = this.near; const taken = new Set(here);
-    this.people.forEach((p, i) => { const d = Math.sqrt(p.reduce((s, v, k) => s + (v - signs[k]) ** 2, 0) / 2); if (!taken.has(i) && d < near) { near = d; best = i; } });
-    if (best < 0) best = this.people.push(signs) - 1; this.ids.set(id, best); return best;
+    const taken = new Set(here), nearest = (ok) => { let best = -1, near = this.near; this.people.forEach((p, i) => { const d = Math.sqrt(p.reduce((s, v, k) => s + (v - signs[k]) ** 2, 0) / 2); if (!taken.has(i) && ok(i) && d < near) { near = d; best = i; } }); return best; };
+    let best = nearest((i) => !this.backs.has(i)); if (best < 0) best = nearest((i) => this.backs.has(i));
+    if (best < 0) { best = this.people.push(signs) - 1; if (back) this.backs.add(best); } if (!back) this.backs.delete(best);
+    this.ids.set(id, best); return best;
   }
 }
 // Still heads are smoothed a lot, quick ones hardly at all, so nothing trembles and nothing trails behind.

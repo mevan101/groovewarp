@@ -23,9 +23,9 @@ export function card(name, value, text, picture, checked, on) {
   const r = make('input', { type: 'radio', name, value, checked }), l = make('label', {}, r, make('span', { textContent: text }));
   r.onchange = () => on(value); if (picture) l.style.backgroundImage = `url(${picture})`; else l.className = 'plain'; return l;
 }
-// The little picture of something to wear, cut out of one sheet with 8 to a row.
-const NAMES = Object.keys(ITEMS);
-export function itemPicture(id) { const n = NAMES.indexOf(id), e = make('i', { className: 'item' }); e.style.backgroundPosition = `${((n % 8) / 7) * 100}% ${(Math.floor(n / 8) / 4) * 100}%`; return e; }
+// The little picture of something to wear, cut out of a sheet with 8 to a row. Shirts, suits and dresses have a sheet of their own.
+const NAMES = Object.keys(ITEMS), SHEETS = [NAMES.filter((id) => ITEMS[id].slot !== 'body'), NAMES.filter((id) => ITEMS[id].slot === 'body')];
+export function itemPicture(id) { const cloth = ITEMS[id].slot === 'body', n = SHEETS[cloth ? 1 : 0].indexOf(id), e = make('i', { className: cloth ? 'item cloth' : 'item' }); e.style.backgroundPosition = `${((n % 8) / 7) * 100}% ${(Math.floor(n / 8) / (cloth ? 3 : 4)) * 100}%`; return e; }
 export const naked = (w) => Object.keys(SLOTS).every((k) => w[k] === 'none');
 // A row of things to wear for each part of the body. `set` gets what changed. Returns what shows the rows for a scene and year:
 // what suits those comes first, then the rest, nearest years first.
@@ -44,7 +44,7 @@ export function buildWardrobe(box, set) {
       const row = $(`slot-${slot}`), ids = NAMES.filter((id) => ITEMS[id].slot === slot).sort((a, b) => away(a) - away(b)), x = row.scrollLeft, key = `${ids}|${example[slot]}`;
       if (row.dataset.key !== key) {
         row.dataset.key = key;
-        row.replaceChildren(...[...(slot === 'lip' ? [] : [['scene', 'Suits the scene', example[slot]]]), ['none', 'Nothing'], ...ids.map((id) => [id, ITEMS[id].label, id])].map(([v, text, pic]) => {
+        row.replaceChildren(...[...(slot === 'lip' ? [] : [['scene', 'Suits the scene', example[slot]]]), ['none', slot === 'body' ? 'As filmed' : 'Nothing'], ...ids.map((id) => [id, ITEMS[id].label, id])].map(([v, text, pic]) => {
           const c = card(`wear-${slot}`, v, text, null, false, (got) => set({ [slot]: got })); if (pic) { c.className = ''; c.prepend(itemPicture(pic)); } return c;
         }));
         row.scrollLeft = x;
@@ -52,7 +52,7 @@ export function buildWardrobe(box, set) {
       for (const i of row.querySelectorAll('input')) i.checked = i.value === now[slot];
     }
     $('ownColour').checked = !!now.colour; $('wearColourWrap').hidden = !now.colour; if (now.colour) $('wearColour').value = now.colour;
-    $('undress').textContent = naked(now) ? 'Dress for the scene' : 'Take it all off';
+    $('undress').textContent = naked(now) ? 'Dress for the scene' : 'As they were';
   };
 }
 export function buildPresets(root, names, on) { root.append(...names.map((n) => { const b = make('button', { type: 'button', textContent: n }); b.onclick = () => on(n); return b; })); }

@@ -2,12 +2,19 @@
 // tools do the reading and saving, so it's quick even on a phone.
 import { ALL_FORMATS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSink, CanvasSource, Input, Mp4OutputFormat, Output, canEncodeAudio, canEncodeVideo } from './vendor/mediabunny/mediabunny.js';
 import { Stage } from './stage.js';
-import { startStudio } from './tracker.js';
-import { Dresser, lightOn, softly, signsOf } from './dress.js';
-import { Faces, Cast } from './lib/pose.js';
+import { startRoom, startStudio } from './tracker.js';
+import { Makeover } from './makeover.js';
+import { getPlace, PLACE_COLOURS } from './backdrops.js';
+import { Anchor, LINES, Motion, STILL, between, edges } from './lib/room.js';
+import { rgb } from './lib/settings.js';
+import { Dresser, faceShape, fetchClothes, lightOn, softly, signsOf } from './dress.js';
+import { Tailor } from './tailor.js';
+import { Faces, Cast, poseOf } from './lib/pose.js';
+import { Bodies } from './lib/body.js';
+import { ITEMS } from './lib/wardrobe.js';
 import { DEFAULTS } from './lib/settings.js';
 import { drawWords } from './title.js';
-import { FPS, MAX_SECONDS, TOO_SMALL, fitBox, fitSize, footing, framing, lengthOf, makePlan, momentAt, onlyIn, outSize, partsOf, soloists, standIn, tallness, timeWords, titleSpot, titleTime, towardsPeople, turnOf, whereabouts, wordsAt } from './lib/plan.js';
+import { FPS, MAX_SECONDS, TOO_SMALL, filled, fitSize, footing, framing, inTurn, lengthOf, makePlan, momentAt, onlyIn, outSize, partsOf, reframe, soloists, standIn, tallness, timeWords, titleSpot, titleTime, towardsPeople, turnOf, whereabouts, wordsAt } from './lib/plan.js';
 
 const RATE = 48000;
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -132,31 +139,78 @@ export async function scout(clip, moments) {
 
 // Turns the faces found in picture after picture into people who keep their number, their light and so their clothes.
 class Crowd {
-  constructor() { this.faces = new Faces(); this.cast = new Cast(); this.lights = new Map(); }
-  cut() { this.faces.forget(); this.cast.cut(); this.lights.clear(); }
-  // `k`: how much smaller the picture that gets dressed is than the one that was looked at.
-  see(picture, found, now, k = 1) {
-    const { width: w, height: h } = picture, all = this.faces.see(found || [], now), here = all.filter((f) => this.cast.ids.has(f.id)).map((f) => this.cast.ids.get(f.id));
-    return all.map(({ id, points, show }) => {
+  constructor() { this.faces = new Faces(); this.cast = new Cast(); this.lights = new Map(); this.bodies = new Bodies(); this.others = 0; this.legs = new Map(); this.sure = new Map(); }
+  cut() { this.faces.forget(); this.cast.cut(); this.lights.clear(); this.bodies.cut(); }
+  // `k`: how much smaller the picture that gets dressed is than the one that was looked at. Returns the faces, and the bodies under them.
+  see(picture, found, now, k = 1, mask = null) {
+    const { width: w, height: h } = picture, all = this.faces.see(found || [], now), here = all.filter((f) => this.cast.ids.has(f.id)).map((f) => this.cast.ids.get(f.id)), shape = faceShape();
+    const people = all.map(({ id, points, show, seen }) => {
       const who = this.cast.who(id, this.cast.ids.has(id) ? null : signsOf(picture, points, w, h), here); here.push(who);
       const light = softly(this.lights.get(id), lightOn(picture, points, w, h)); this.lights.set(id, light);
-      return { who, show, light, points: k === 1 ? points : points.map((p) => ({ x: p.x * k, y: p.y * k, z: p.z * k })) };
+      return { who, show, seen, light, points: k === 1 ? points : points.map((p) => ({ x: p.x * k, y: p.y * k, z: p.z * k })) };
     });
+    // Someone who shows only the back of the head is known again by the same colours.
+    const name = ([x, y, s]) => { const id = `b${this.others++}`, who = this.cast.who(id, signsOf(picture, { 10: { x: x / k, y: (y - s * 0.27) / k }, 152: { x: x / k, y: (y + s * 0.23) / k } }, w, h), [...here, ...this.bodies.known.map((b) => b.who)], true); here.push(who); return who; };
+    const bodies = mask?.worn && shape ? this.bodies.see(people.map((p) => ({ who: p.who, seen: p.seen, pose: p.seen ? poseOf(shape, p.points) : null })), mask, SIDE, [w * k, h * k], now, name) : [], usual = people.length ? people.reduce((n, p) => n + p.light.level, 0) / people.length : 0.9;
+    for (const b of bodies) { b.level = people.find((p) => p.who === b.who)?.light.level ?? usual; if (b.legs) { const n = this.legs.get(b.who) || { bare: 0, covered: 0 }; n[b.legs]++; this.legs.set(b.who, n); } }
+    return { people, bodies };
   }
+  // What is known about someone's legs so far. `keep`: from now on it stays that way, so nobody changes clothes half way.
+  legsOf(who, keep = false) { if (this.sure.has(who)) return this.sure.get(who); const n = this.legs.get(who), legs = !n ? '' : n.bare * 2 > n.covered ? 'bare' : 'covered'; if (keep) this.sure.set(who, legs); return legs; }
 }
-const within = (p, box, w) => !box?.span || (p.points[1].x / w > box.span[0] && p.points[1].x / w < box.span[1]);
-// Everything that anyone in the video could be given to wear. `wear(who)` says what the person with that number wears.
-const thingsIn = (wear) => (wear ? [...new Set(Array.from({ length: 8 }, (_, who) => wear(who).map((x) => x.id)).flat())] : []);
+const within = (x, box, w) => !box?.span || (x / w > box.span[0] && x / w < box.span[1]);
+// Dresses everyone in the picture that the stage has. `wear(who, legs)` says what the person with that number wears.
+function dressAll(stage, { people, bodies }, legs, wear, box, w, time) {
+  stage.dress(people.filter((p) => within(p.points[1].x, box, w)).map((p) => ({ ...p, wear: wear(p.who, legs(p.who)).filter((x) => !isCloth(x)) })), [],
+    bodies.filter((b) => within(b.x, box, w)).map((b) => { const all = wear(b.who, legs(b.who)); return { ...b, cloth: all.find(isCloth), tie: !all.some((x) => ITEMS[x.id].slot === 'neck') }; }).filter((b) => b.cloth), time);
+}
+const isCloth = (x) => ITEMS[x.id].slot === 'body';
+// Everything that anyone in the video could be given to wear. The cloth is drawn, so there is nothing to fetch for it.
+const thingsIn = (wear) => { const all = wear ? Array.from({ length: 8 }, (_, who) => ['', 'bare', 'covered'].flatMap((legs) => wear(who, legs))).flat() : []; return { any: all.length > 0, load: [...new Set(all.filter((x) => !isCloth(x)).map((x) => x.id))], cloth: all.some(isCloth) }; };
+async function openShop(stage, { load, cloth }) { if (cloth) stage.tailor ||= new Tailor(stage); await (stage.dresser ||= new Dresser(stage)).load(load); }
+
+// ---- The room people were filmed in, changed to the time ----
+let rooms = null; const findRoom = () => (rooms ||= startRoom());
+// Follows one room through one shot: how the camera moves, and what is wall, floor and furniture.
+class OwnRoom {
+  constructor(stage, find) { Object.assign(this, { stage, find, tiny: canvas(), small: canvas() }); stage.makeover ||= new Makeover(stage); this.cut(); }
+  cut() { this.motion = new Motion(); this.anchor = new Anchor(); this.at = STILL; this.last = null; this.stage.makeover.known = 0; }
+  // Where the camera is now, seen from the first picture. People move by themselves, so they don't count.
+  follow(picture, person) {
+    const k = 128 / Math.max(picture.width, picture.height), w = Math.round((picture.width * k) / 4) * 4, h = Math.round((picture.height * k) / 4) * 4, c = this.tiny; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(picture, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, grey = new Float32Array(w * h); for (let i = 0; i < grey.length; i++) grey[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+    const on = (x, y) => person[Math.min(SIDE - 1, Math.max(0, Math.floor(y * SIDE))) * SIDE + Math.min(SIDE - 1, Math.max(0, Math.floor(x * SIDE)))] > 90;
+    return this.motion.see(grey, w, h, (x, y) => on(x, y) || on(x + 0.03, y) || on(x - 0.03, y) || on(x, y + 0.04) || on(x, y - 0.04));
+  }
+  async learn(picture, at = this.motion.at) {
+    const k = Math.min(1, 640 / Math.max(picture.width, picture.height)), w = Math.round(picture.width * k), h = Math.round(picture.height * k), c = this.small; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    c.getContext('2d').drawImage(picture, 0, 0, w, h); const wide = picture.width / picture.height, map = await this.find(c), m = this.stage.makeover;
+    m.learn(map, c, between(at, this.at, wide), 0.45, picture.width, picture.height); m.known = 1; this.at = at; this.anchor.see(edges(map), at, wide);
+  }
+  // The next picture of a video. Twice a second there is a new look at what everything is.
+  async see(picture, person, time) { this.follow(picture, person); if (this.last === null || time - this.last > 0.5) { this.last = time; await this.learn(picture); } }
+  // How the place lies over the room.
+  lay(name, wide, time, dt = 1 / FPS, at = this.motion.at) { const c = PLACE_COLOURS[name] || PLACE_COLOURS.studio, lines = LINES[name] || [0.05, 0.76]; return { glued: true, to: this.anchor.lay(lines, at, wide, dt), map: between(at, this.at, wide), lines, lamp: rgb(c[2]), deep: rgb(c[0]), amount: 1, dt, time }; }
+}
+// Someone behind a table would float in a new place, so then the room stays and changes instead. It can also be asked for.
+const keepsRoom = (fx, look) => fx.keep === 'mine' || (fx.keep === 'auto' && !!look?.adrift);
+// Where the camera stands for shot number n: who it is about, and where the clip goes in the finished picture. `open`: the same before it goes back in time.
+function standpoint(n, look, { place, own, wide, size, frameSize, fx }) {
+  const one = inTurn(n, look, size, frameSize), all = fx.framing === 'wide';
+  if (place && look.box && !own) { const box = wide || all ? look.box : turnOf(n, look, size, frameSize); return { box, placed: standIn(size, frameSize, box), open: filled(size, frameSize, one) }; }
+  if (all && !own) { const placed = reframe(size, frameSize, look.box); return { box: look.box, placed, open: placed }; }
+  const placed = filled(size, frameSize, one); return { box: one, placed, open: placed };
+}
 
 // Everything a single picture needs: shared by the preview and the finished video.
-function paint(stage, { size, frameSize, box, place, scene, moment, title, border, words, time, fx, shot, feet, tone }) {
+function paint(stage, { size, frameSize, box, placed, open, room = null, place, scene, moment, title, border, words, time, fx, shot, feet, tone }) {
   const { old } = moment, cut = !!(place && box && old);
-  if (cut) stage.place(`${place.key}${size}`, (b) => place.draw(...size, b));
+  const shape = room ? frameSize : size; if (cut) stage.place(`${place.key}${shape}`, (b) => place.draw(...shape, b));
   if (title && old) stage.still('title', title.key, () => title.canvas);
   if (border && old) stage.still('border', border.key, () => border.canvas);
   if (words && old) stage.still('words', words.key, words.draw);
   stage.draw({
-    frameSize, box: cut ? standIn(size, frameSize, box) : fitBox(size, frameSize), cut: cut ? 1 : 0, bare: !old, beat: moment.beat, pulse: moment.pulse, since: moment.since, count: moment.cut || 0, fx, look: old ? scene.look : null,
+    frameSize, box: old ? placed : open, room: cut ? room : null, cut: cut ? 1 : 0, bare: !old, beat: moment.beat, pulse: moment.pulse, since: moment.since, count: moment.cut || 0, fx, look: old ? scene.look : null,
     title: title && old ? (fx.titleStay === 'always' ? 1 : moment.title) : 0, titleAge: moment.age, behind: title?.spot.at === 'behind', border: !!border, words: !!words && old, wordsPop: words?.pop || 1, time, shot: old ? shot : null, feet, tone,
   });
 }
@@ -164,6 +218,7 @@ function paint(stage, { size, frameSize, box, place, scene, moment, title, borde
 const wordsFor = (size, line, lit, age, fx, font, inset) => ({ key: `${size}|${line.words.join(' ')}|${lit}|${fx.wordsStyle}${fx.wordsColour}${fx.wordsAt}${fx.wordsSize}${font}${inset}`, pop: 1 + (fx.wordsStyle === 'big' ? 0.16 : 0.03) * Math.exp(-11 * age), draw: () => drawWords(...size, { words: line.words, lit, style: fx.wordsStyle, font, colour: fx.wordsColour, at: fx.wordsAt, size: fx.wordsSize / 100, inset }) });
 
 // ---- The preview: two seconds of a clip, moving, with everything on ----
+const NOBODY = { people: [], bodies: [] };
 const LOOP = 24, LOOP_FPS = 12;
 export class Preview {
   constructor(el) { this.stage = new Stage(el); this.run = 0; this.shots = []; this.faces = []; }
@@ -173,13 +228,13 @@ export class Preview {
     this.shots = Array.from({ length: count }, (_, i) => {
       const cell = (c, bg) => { const g = c.getContext('2d', { willReadFrequently: !bg }); if (bg) { const f = g.createLinearGradient(0, 0, 0, c.height); f.addColorStop(0, '#c9ccd4'); f.addColorStop(1, '#8d919c'); g.fillStyle = f; g.fillRect(0, 0, c.width, c.height); } g.drawImage(sheet, (i % cols) * w, Math.floor(i / cols) * h, w, h, 0, 0, c.width, c.height); return c; };
       const d = cell(canvas(...SQUARE)).getContext('2d').getImageData(0, 0, ...SQUARE).data, person = new Uint8ClampedArray(SIDE * SIDE); for (let k = 0; k < person.length; k++) person[k] = d[k * 4 + 3];
-      return { picture: cell(canvas(w, h), true), mask: { w: SIDE, h: SIDE, person }, people: [], feet: footing(person, SIDE, [w, h]) };
+      return { picture: cell(canvas(w, h), true), mask: { w: SIDE, h: SIDE, person }, crowd: NOBODY, feet: footing(person, SIDE, [w, h]) };
     });
     const n = SIDE * SIDE, all = new Uint8Array(n * count); this.shots.forEach((x, i) => all.set(x.mask.person, n * i));
-    Object.assign(this, { ready: true, clip: null, frameSize: [w, h], box: whereabouts(all, SQUARE), tone: [0, 1], error: null, at: -1, first: 0, swing: false, faces: [], solos: [], floating: false });
+    Object.assign(this, { ready: true, clip: null, frameSize: [w, h], box: whereabouts(all, SQUARE), tone: [0, 1], error: null, at: -1, first: 0, swing: false, faces: [], found: null, own: null });
   }
   async open(clip, onMoving = () => {}) {
-    const run = ++this.run; this.ready = false;
+    const run = ++this.run; this.ready = false; await fetchClothes([]).catch(() => {}); // the shape of a face, which bodies are measured with
     const d = lengthOf(clip), spots = [0.5, 0.25, 0.75, 0.1, 0.9].map((k) => k * d * 0.98), sink = sinkFor(clip);
     let found = null, error = null;
     try { found = await scout(clip, spots); } catch (e) { error = e; }
@@ -188,38 +243,47 @@ export class Preview {
     if (!got) throw new Error("Couldn't show a picture from that video.");
     const k = Math.min(1, 960 / Math.max(got.canvas.width, got.canvas.height)), small = (c) => { const n = canvas(Math.round(c.width * k), Math.round(c.height * k)); n.getContext('2d').drawImage(c, 0, 0, n.width, n.height); return n; };
     const look = async (c, crowd, now, follow) => {
-      const picture = small(c), r = error ? null : await see(c, { parts: found.parts, follow, wantFaces: true });
-      return { picture, mask: found?.best ? r.mask : null, people: r ? crowd.see(picture, r.faces.map((f) => f.map((p) => ({ x: p.x * k, y: p.y * k, z: p.z * k }))), now) : [], feet: r ? footing(r.mask.person, SIDE, [c.width, c.height]) : 0 };
+      const picture = small(c), r = error ? null : await see(c, { parts: found.parts, follow, wantFaces: true, wantClothes: true });
+      return { picture, mask: found?.best ? r.mask : null, crowd: r ? crowd.see(picture, r.faces.map((f) => f.map((p) => ({ x: p.x * k, y: p.y * k, z: p.z * k }))), now, 1, r.mask) : NOBODY, feet: r ? footing(r.mask.person, SIDE, [c.width, c.height]) : 0 };
     };
-    this.shots = [await look(got.canvas, new Crowd(), 0, false)];
+    const one = new Crowd(); this.shots = [await look(got.canvas, one, 0, false)];
     if (run !== this.run) return null;
-    const headsIn = (s) => s.people.filter((p) => p.show === 1).map((p) => ({ who: p.who, x: p.points[1].x, y: p.points[1].y, size: Math.max(20, Math.hypot(p.points[454].x - p.points[234].x, p.points[10].y - p.points[152].y) * 1.5), picture: s.picture }));
-    Object.assign(this, { ready: true, clip, frameSize: [got.canvas.width, got.canvas.height], box: found?.best?.box || null, tone: found?.tone || [0, 1], error, at: -1, first: 0, swing: true, faces: headsIn(this.shots[0]), solos: found?.solos || [], floating: !!found?.adrift && found.solos.length > 1 });
+    const headsIn = (s) => s.crowd.people.filter((p) => p.show === 1).map((p) => ({ who: p.who, x: p.points[1].x, y: p.points[1].y, size: Math.max(20, Math.hypot(p.points[454].x - p.points[234].x, p.points[10].y - p.points[152].y) * 1.5), picture: s.picture }));
+    Object.assign(this, { ready: true, legs: one, clip, frameSize: [got.canvas.width, got.canvas.height], box: found?.best?.box || null, tone: found?.tone || [0, 1], error, at: -1, first: 0, swing: true, faces: headsIn(this.shots[0]), found, own: null });
     // The rest of the two seconds follows while the first picture is already showing.
     if (!clip.photo) (async () => {
       // The picture that is already showing stays part of it, and is where it starts, so nothing jumps.
-      const after = Math.max(0, Math.floor((d - 0.1 - t) * LOOP_FPS)), first = Math.min(Math.floor(t * LOOP_FPS), Math.max(LOOP / 2, LOOP - 1 - after)), times = Array.from({ length: Math.min(LOOP, first + 1 + after) }, (_, i) => clip.start + clip.from + t + (i - first) / LOOP_FPS), all = [], crowd = new Crowd();
-      for await (const g of sink.canvasesAtTimestamps(times)) { if (run !== this.run) return; if (running) await running.done; if (g) all.push(await look(g.canvas, crowd, all.length / LOOP_FPS, all.length > 0)); await breathe(); }
-      if (run === this.run && all.length > 3) { this.shots = all; this.first = Math.min(first, all.length - 1); this.at = -1; this.faces = headsIn(all.reduce((a, b) => (b.people.length > a.people.length ? b : a))); onMoving(); }
+      let took = 0; const after = Math.max(0, Math.floor((d - 0.1 - t) * LOOP_FPS)), first = Math.min(Math.floor(t * LOOP_FPS), Math.max(LOOP / 2, LOOP - 1 - after)), times = Array.from({ length: Math.min(LOOP, first + 1 + after) }, (_, i) => clip.start + clip.from + t + (i - first) / LOOP_FPS), all = [], crowd = new Crowd();
+      for await (const g of sink.canvasesAtTimestamps(times)) { if (run !== this.run) return; if (running) await running.done; if (g) { const began = performance.now(); all.push(await look(g.canvas, crowd, all.length / LOOP_FPS, all.length > 0)); if (all.length > 1) took += performance.now() - began; } await breathe(); }
+      this.speed = all.length > 1 ? took / (all.length - 1) : null; // milliseconds it takes to find everyone in one picture
+      if (run === this.run && all.length > 3) { this.shots = all; this.legs = crowd; this.first = Math.min(first, all.length - 1); this.at = -1; this.faces = headsIn(all.reduce((a, b) => (b.crowd.people.length > a.crowd.people.length ? b : a))); onMoving(); }
     })().catch((e) => console.warn(e));
     return this;
+  }
+  // Gets their own room ready to be changed: how the camera moves in these two seconds, and what is wall, floor and furniture.
+  async keepRoom(name) {
+    const { run, shots } = this, find = await findRoom(); if (run !== this.run) return; if (!find) { this.fixed = true; return; }
+    const own = (this.room ||= new OwnRoom(this.stage, find)), s = shots[Math.min(this.first, shots.length - 1)]; if (own.run !== run) { own.run = run; own.cut(); }
+    own.motion = new Motion(); own.anchor = new Anchor(); for (const x of shots) x.at = own.follow(x.picture, x.mask.person); own.at = s.at;
+    const set = await getPlace(name, ...this.frameSize); await own.learn(s.picture, s.at); if (run === this.run) { this.own = { room: own, shots, name, set }; this.at = -1; }
   }
   // `focus`: what the visitor is working on, so the preview keeps showing it: 'title', 'words' or nothing.
   show({ scene, place, shape, caption, border, today, wear = null, font, inset = 0, focus = '', fx = DEFAULTS }) {
     if (!this.ready) return;
-    const full = outSize(shape, this.frameSize), size = full.map((n) => Math.round((n * Math.min(1, 1000 / Math.max(...full))) / 2) * 2), spot = titleSpot(size, this.frameSize, place && this.box, fx, this.solos), key = JSON.stringify(spot);
+    const full = outSize(shape, this.frameSize), size = full.map((n) => Math.round((n * Math.min(1, 1000 / Math.max(...full))) / 2) * 2), look = this.found || { box: this.box }, own = this.keeping = !!(place && this.box && this.found && !this.fixed && keepsRoom(fx, this.found)), spot = titleSpot(size, this.frameSize, place && this.box, fx, look.solos, own ? standpoint(0, look, { own, size, frameSize: this.frameSize, fx }).placed : null), key = JSON.stringify(spot);
     this.stage.size(...size);
     const lines = fx.words.split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => l[0]);
     this.ask = { size, frameSize: this.frameSize, box: this.box, place, scene, fx, tone: this.tone, border: border && !today ? { key: `${border.key}${size}`, canvas: border.draw(...size) } : null, title: caption && !today ? { key: `${caption.key}${size}${key}`, canvas: caption.draw(...size, spot), spot } : null };
     this.more = { lines, font, inset, focus }; this.today = today; this.wear = wear;
-    const things = this.shots.some((s) => s.people.length) ? thingsIn(wear) : [], fresh = JSON.stringify(wear ? Array.from({ length: 8 }, (_, i) => wear(i)) : 0);
+    const things = thingsIn(this.shots.some((s) => s.crowd.people.length + s.crowd.bodies.length) ? wear : null), fresh = JSON.stringify(wear ? Array.from({ length: 8 }, (_, i) => [wear(i), wear(i, 'bare'), wear(i, 'covered')]) : 0);
     if (fresh !== this.worn) { this.worn = fresh; this.at = -1; }
-    if (things.length) { const d = this.stage.dresser ||= new Dresser(this.stage); if (!d.has(things)) return d.load(things).then(() => { this.at = -1; }); }
+    const wait = []; if (things.any && !(this.stage.dresser?.has(things.load) && (!things.cloth || this.stage.tailor))) wait.push(openShop(this.stage, things).then(() => { this.at = -1; }));
+    if (own && this.own?.name !== place.name) wait.push(this.busy = this.keepRoom(place.name)); if (wait.length) return Promise.all(wait);
   }
   // What the picture on show would look like with other settings, drawn into a small canvas. Call tick() right after.
   sample(fx, border, into) {
     if (!this.ready || !this.ask || this.at < 0) return false; const { size } = this.ask, g = into.getContext('2d'), k = Math.max(into.width / size[0], into.height / size[1]), w = size[0] * k, h = size[1] * k;
-    paint(this.stage, { ...this.ask, fx, title: null, words: null, border: border && { key: `${border.key}${size}`, canvas: border.draw(...size) }, shot: null, feet: this.shots[this.at].feet, time: 2, moment: { old: true, beat: 0, pulse: 0.3, since: null, cut: 0, title: 0, age: 9 } });
+    paint(this.stage, { ...this.ask, ...this.view, fx, title: null, words: null, border: border && { key: `${border.key}${size}`, canvas: border.draw(...size) }, shot: null, feet: this.shots[this.at].feet, time: 2, moment: { old: true, beat: 0, pulse: 0.3, since: null, cut: 0, title: 0, age: 9 } });
     g.imageSmoothingQuality = 'high'; g.drawImage(this.stage.canvas, (into.width - w) / 2, (into.height - h) * 0.4, w, h); return true;
   }
   // `music`: { beat, pulse, count, age } right now. Every eight beats it cuts, like the finished video will.
@@ -228,12 +292,17 @@ export class Preview {
     const n = this.shots.length, k = this.first + Math.floor(time * LOOP_FPS), i = this.swing && n > 2 ? n - 1 - Math.abs((k % (2 * n - 2)) - (n - 1)) : k % n, s = this.shots[i];
     const { lines, font, inset, focus } = this.more, { size, fx, frameSize, place, title } = this.ask, all = this.ask.box, count = Math.max(0, music.count), phrase = Math.floor(count / 8), beat = count % 8, since = count > 7 && beat === 0 ? music.age : null;
     const titled = focus === 'title' || fx.titleStay === 'always' || phrase % 3 === 0 || !all, wide = this.today || focus || (titled && title && title.spot.at !== 'low');
-    const box = wide || !place || fx.framing === 'wide' ? all : turnOf(phrase, { box: all, solos: this.solos }, size, frameSize), placed = place && box ? standIn(size, frameSize, box) : fitBox(size, frameSize), shot = wide ? null : framing(phrase, fx.framing, box, placed, size, (placed.w / frameSize[0]) * 0.8), line = lines.length && (focus !== 'title') ? lines[phrase % lines.length] : null;
-    if (i !== this.at || box !== this.about) {
-      this.stage.picture(s.picture); if (s.mask) this.stage.people(box?.span ? { ...s.mask, person: onlyIn(s.mask.person, SIDE, box.span) } : s.mask, this.at >= 0 && box === this.about); this.at = i; this.about = box;
-      if (this.wear && s.people.length) this.stage.dress(s.people.filter((p) => within(p, box, frameSize[0])).map((p) => ({ ...p, wear: this.wear(p.who) })));
+    // The rest of the two seconds came in after the room was looked at: that is done once more, for all of it.
+    if (this.keeping && this.own && this.own.shots !== this.shots && this.busy !== this.shots) { this.busy = this.shots; this.keepRoom(this.own.name).catch((e) => console.warn(e)); }
+    const own = this.keeping && this.own, look = this.found || { box: all }, view = this.view = standpoint(phrase, look, { place, own: this.keeping, wide, size, frameSize, fx }), { box, placed } = view, shot = wide ? null : framing(phrase, fx.framing, box, placed, size, (placed.w / frameSize[0]) * 0.8), line = lines.length && (focus !== 'title') ? lines[phrase % lines.length] : null;
+    const about = JSON.stringify([!!own, box?.x0, box?.span]), same = about === this.about;
+    if (i !== this.at || !same) {
+      this.stage.picture(s.picture); if (s.mask) this.stage.people(box?.span ? { ...s.mask, person: onlyIn(s.mask.person, SIDE, box.span) } : s.mask, this.at >= 0 && same); this.at = i; this.about = about;
+      if (this.wear && s.crowd.people.length + s.crowd.bodies.length) dressAll(this.stage, s.crowd, (who) => this.legs.legsOf(who), this.wear, box, s.picture.width, time);
     }
-    return this.stage.timed(() => paint(this.stage, { ...this.ask, box, time, shot, feet: s.feet, words: line && !this.today && (focus === 'words' || !titled || (title?.spot.at !== 'low' || fx.wordsAt !== 'low')) ? wordsFor(size, { words: line }, Math.min(line.length, beat + 1), beat < line.length ? music.age : 9, fx, font, inset) : null, moment: { old: !this.today, beat: music.beat, pulse: music.pulse, since, cut: phrase, title: titled ? 1 : 0, age: titled && phrase % 3 === 0 && beat === 0 && focus !== 'title' ? music.age : 9 } }));
+    if (this.keeping && !own) view.place = null; // until it is ready, the room is shown as it is
+    if (own) { view.room = own.room.lay(own.name, frameSize[0] / frameSize[1], time, 0.05, s.at || STILL); view.place = own.set; }
+    return this.stage.timed(() => paint(this.stage, { ...this.ask, ...view, time, shot, feet: this.keeping ? 0 : s.feet, words: line && !this.today && (focus === 'words' || !titled || (title?.spot.at !== 'low' || fx.wordsAt !== 'low')) ? wordsFor(size, { words: line }, Math.min(line.length, beat + 1), beat < line.length ? music.age : 9, fx, font, inset) : null, moment: { old: !this.today, beat: music.beat, pulse: music.pulse, since, cut: phrase, title: titled ? 1 : 0, age: titled && phrase % 3 === 0 && beat === 0 && focus !== 'title' ? music.age : 9 } }));
   }
 }
 
@@ -257,7 +326,7 @@ async function work(job, { clips, song, bpm, silent, scene, place, shape, qualit
   onStatus('Listening for the beat', 0);
   const plan = await makePlan({ durations: clips.map(lengthOf), song: song && await hear(song), mono, bpm, seconds, songStart, beatsPerCut, reveal });
   check();
-  const rateOf = ([w, h]) => Math.round(8e6 * ((w * h) / 921600) ** 0.7), can = async (s) => canEncodeVideo('avc', { width: s[0], height: s[1], bitrate: rateOf(s) });
+  const rateOf = ([w, h]) => Math.round(13e6 * ((w * h) / 921600) ** 0.7), can = async (s) => canEncodeVideo('avc', { width: s[0], height: s[1], bitrate: rateOf(s) });
   let size = outSize(shape, clips[0].size, quality); if (quality > 720 && !await can(size)) size = outSize(shape, clips[0].size, quality = 720);
   if (!await can(size)) throw new Error("This browser can't save videos. Try Chrome, Edge or Safari.");
   const frames = Math.round(plan.duration * FPS), most = quality > 720 ? 1920 : 1280, looks = [], wanted = thingsIn(wear);
@@ -279,8 +348,8 @@ async function work(job, { clips, song, bpm, silent, scene, place, shape, qualit
     } catch (e) { if (place || job.stopped) throw e; console.warn(e); looks.push(none); } // without a new place it can do without
   }
 
-  const stage = new Stage(canvas()); stage.size(...size);
-  if (wanted.length) { stage.dresser = new Dresser(stage); await stage.dresser.load(wanted); }
+  const find = place && looks.some((l) => l.box && keepsRoom(fx, l)) ? await findRoom() : null, stage = new Stage(canvas()), ownRoom = find && new OwnRoom(stage, find); stage.size(...size);
+  if (wanted.any) await openShop(stage, wanted);
   const out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   // Safari's engine saves pictures taken straight from the graphics chip upside down, so they go through a plain canvas.
   const flat = canvas(...size), pen = flat.getContext('2d', { alpha: false });
@@ -293,32 +362,36 @@ async function work(job, { clips, song, bpm, silent, scene, place, shape, qualit
     out.addAudioTrack(voice = new AudioBufferSource({ codec: 'aac', bitrate: 192e3 }));
   }
   await out.start();
-  const crowd = new Crowd(), lines = timeWords(fx.words, plan, Number(fx.wordsEvery)), titles = new Map(), titleEnd = fx.titleStay === 'always' ? 1e9 : (plan.revealAt ?? 0) + titleTime(plan.duration), wears = (look) => wanted.length && look.box;
+  const crowd = new Crowd(), lines = timeWords(fx.words, plan, Number(fx.wordsEvery)), titles = new Map(), titleEnd = fx.titleStay === 'always' ? 1e9 : (plan.revealAt ?? 0) + titleTime(plan.duration), wears = (look) => wanted.any && look.box;
   let poster = null, dressed = new Set();
+  // Who is in trousers and who has bare legs is seen before anyone is dressed, from a few moments of every clip.
+  const meet = async (clip, look, cuts) => { const sink = sinkFor(clip, most); for (const k of [0.15, 0.5, 0.85]) { const c = cuts[Math.floor(k * cuts.length)], got = await sink.getCanvas(clip.start + clip.from + (c.start + (c.end - c.start) * k) / FPS); check(); if (!got) continue; const r = await see(got.canvas, { parts: look.parts, wantFaces: true, wantClothes: true }); crowd.cut(); crowd.see(got.canvas, r.faces, 0, 1, r.mask); } };
   try {
+    if (wanted.cloth) for (const [i, clip] of clips.entries()) if (looks[i].box) await meet(clip, looks[i], plan.shots[i]);
     if (voice) { await voice.add(sound); voice.close(); }
     const edge = border ? { key: border.key, canvas: border.draw(...size) } : null;
-    const spots = clips.map((c, i) => titleSpot(size, fitSize(c.size, most), place && looks[i].box, fx, looks[i].solos));
+    const spots = clips.map((c, i) => titleSpot(size, fitSize(c.size, most), place && looks[i].box, fx, looks[i].solos, ownRoom && looks[i].box && keepsRoom(fx, looks[i]) ? standpoint(0, looks[i], { own: true, size, frameSize: fitSize(c.size, most), fx }).placed : null));
     const titleOf = (spot) => { const key = JSON.stringify(spot); if (!titles.has(key)) titles.set(key, { key: caption.key + key, canvas: caption.draw(...size, spot), spot }); return titles.get(key); };
     let n = 0, number = 0;
     for (const [i, cuts] of plan.shots.entries()) {
-      const clip = clips[i], look = looks[i], sink = sinkFor(clip, most), frameSize = fitSize(clip.size, most), { parts, tone } = look, cutout = place && look.box;
+      const clip = clips[i], look = looks[i], sink = sinkFor(clip, most), frameSize = fitSize(clip.size, most), { parts, tone } = look, cutout = place && look.box, own = !!(cutout && ownRoom && keepsRoom(fx, look)), set = own ? await getPlace(place.name, ...frameSize) : place;
       for (const cut of cuts) {
         const begin = n, count = cut.end - cut.start, times = Array.from({ length: count }, (_, k) => clip.start + clip.from + (cut.start + k) / FPS), mine = number++;
-        const wide = caption && spots[i].at !== 'low' && begin / FPS < titleEnd, box = wide || !place || fx.framing === 'wide' ? look.box : turnOf(mine, look, size, frameSize), placed = cutout ? standIn(size, frameSize, box) : fitBox(size, frameSize);
+        const wide = caption && spots[i].at !== 'low' && begin / FPS < titleEnd, view = standpoint(mine, look, { place, own, wide, size, frameSize, fx }), { box, placed } = view;
         const near = wide ? null : framing(mine, fx.framing, box, placed, size, placed.w / frameSize[0]);
         const shot = clip.photo ? (k) => { const z = near || { zoom: 1, from: [0.5, 0.42], to: [0.5, 0.42] }; return { ...z, zoom: z.zoom * (1 + 0.09 * (mine % 2 ? 1 - k / count : k / count)) }; } : () => near; // photos move slowly
-        crowd.cut(); let k = 0, last = null, looked = false, waiting = null, feet = 0;
+        crowd.cut(); if (own) ownRoom.cut(); let k = 0, last = null, rooming = null, looked = false, waiting = null, feet = 0;
         // The next picture is looked at while this one is being drawn and saved.
         const finish = async (f) => {
           const r = await f.seen; check(); const { moment, time } = f;
           if (f.fresh) stage.picture(f.canvas);
           if (r) {
-            if (cutout) stage.people(box.span ? { ...r.mask, person: onlyIn(r.mask.person, SIDE, box.span) } : r.mask, f.follow); const now = cutout ? footing(r.mask.person, SIDE, frameSize) : 0; feet = f.follow && now && feet ? feet * 0.7 + now * 0.3 : now;
-            if (r.faces) { const people = crowd.see(f.canvas, r.faces, time); people.forEach((p) => dressed.add(p.who)); stage.dress(people.filter((p) => within(p, cutout && box, frameSize[0])).map((p) => ({ ...p, wear: wear(p.who) }))); }
+            if (cutout || wanted.cloth) stage.people(cutout && box.span ? { ...r.mask, person: onlyIn(r.mask.person, SIDE, box.span) } : r.mask, f.follow); const now = cutout && !own ? footing(r.mask.person, SIDE, frameSize) : 0; feet = f.follow && now && feet ? feet * 0.7 + now * 0.3 : now;
+            if (r.faces) { const all = crowd.see(f.canvas, r.faces, time, 1, r.mask); for (const p of [...all.people, ...all.bodies]) dressed.add(p.who); dressAll(stage, all, (who) => crowd.legsOf(who, true), wear, cutout && box, frameSize[0], time); }
           }
+          if (own && f.fresh && r) await ownRoom.see(f.canvas, r.mask.person, time);
           const title = caption && (moment.title > 0 || fx.titleStay === 'always') ? titleOf(spots[i]) : null, said = wordsAt(lines, time), words = said && moment.old && !(title && spots[i].at === 'low' && fx.wordsAt === 'low') ? wordsFor(size, said.line, said.lit, said.lit ? time - said.line.times[said.lit - 1] : 9, fx, font, inset) : null;
-          const all = { size, frameSize, box, place, scene, title, border: edge, words, time, fx, shot: shot(f.k), feet, tone };
+          const all = { size, frameSize, ...view, place: set, room: own && r ? ownRoom.lay(place.name, frameSize[0] / frameSize[1], time) : own ? rooming : null, scene, title, border: edge, words, time, fx, shot: shot(f.k), feet, tone }; if (own) rooming = all.room;
           if (moment.warp < 1) { // a circle opens from today into the past
             paint(stage, { ...all, moment: { ...moment, old: false } }); pen.drawImage(stage.canvas, 0, 0); paint(stage, { ...all, moment });
             const x = box ? placed.x + ((box.x0 + box.x1) / 2) * placed.w : size[0] / 2, y = box ? Math.max(size[1] * 0.25, placed.y + (box.y0 * 0.75 + box.y1 * 0.25) * placed.h) : size[1] / 2, e = moment.warp ** 2 * (3 - 2 * moment.warp), radius = e * Math.hypot(Math.max(x, size[0] - x), Math.max(y, size[1] - y)) * 1.04;
@@ -335,7 +408,7 @@ async function work(job, { clips, song, bpm, silent, scene, place, shape, qualit
           const time = (begin + k) / FPS, moment = { ...momentAt(plan, time, k / FPS), cut: mine }; if (mine === 0) moment.since = null;
           // Clips filmed at fewer pictures a second repeat them, and there's no need to work those out twice.
           const fresh = !!got && got.timestamp !== last, needs = moment.old && got && (cutout || wears(look)) && (fresh || !looked);
-          const f = { canvas: got?.canvas, time, moment, k, fresh, follow: looked, seen: needs ? see(got.canvas, { parts, follow: looked, wantFaces: !!wears(look) }) : null }; f.seen?.catch(() => {});
+          const f = { canvas: got?.canvas, time, moment, k, fresh, follow: looked, seen: needs ? see(got.canvas, { parts, follow: looked, wantFaces: !!wears(look), wantClothes: wanted.cloth }) : null }; f.seen?.catch(() => {});
           if (needs) looked = true; if (fresh) last = got.timestamp; k++;
           if (waiting) await finish(waiting); waiting = f;
         }

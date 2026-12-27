@@ -55,8 +55,8 @@ export function fitSize([w, h], most = 1280) { const k = Math.min(1, most / Math
 
 // The moment to go back in time: a strong beat after a short look at today.
 export function pickReveal(duration, beats, beatsPerCut) {
-  const aim = Math.min(1.8, duration * 0.18);
-  const strong = beats.filter((t, i) => i % (Math.min(4, beatsPerCut || 4)) === 0 && t >= 0.7 && t <= Math.min(3, duration - 1));
+  const aim = Math.min(1.1, duration * 0.14), most = Math.max(0.7, Math.min(1.6, duration * 0.2));
+  const strong = beats.filter((t) => t >= 0.4 && t <= most);
   return strong.reduce((best, t) => (best == null || Math.abs(t - aim) < Math.abs(best - aim) ? t : best), null) ?? aim;
 }
 
@@ -104,6 +104,22 @@ export function momentAt({ beats, revealAt, duration }, time, since = 1) {
 
 // The people finder sometimes picks out a lamp or a picture on the wall as well. Takes away anything that isn't joined to
 // someone and is small next to the biggest person. Returns how many went.
+// Puts together what two finders say about the same picture, dot by dot from 0 to 1. Where both see somebody, there is somebody.
+// What only one of them sees counts if it lies in between or behind that, like a white dress against a white wall. It doesn't
+// if it only sticks to it somewhere, like a table, a chair or a bright patch of wall. `alive`: how sure it is of hair and skin there.
+export function agree(one, two, side, alive = null) {
+  const n = side * side, R = 3, out = new Float32Array(n), core = new Uint8Array(n), row = new Uint8Array(n), seen = new Uint8Array(n), stack = [];
+  for (let i = 0; i < n; i++) out[i] = Math.max(one[i], two[i]);
+  const both = (i) => Math.min(one[i], two[i]) > 0.5;
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) if (both(y * side + x)) for (let k = Math.max(0, x - R); k <= Math.min(side - 1, x + R); k++) row[y * side + k] = 1;
+  for (let x = 0; x < side; x++) for (let y = 0; y < side; y++) if (row[y * side + x]) for (let k = Math.max(0, y - R); k <= Math.min(side - 1, y + R); k++) core[k * side + x] = 1;
+  for (let i = 0; i < n; i++) {
+    if (seen[i] || core[i] || out[i] <= 0.3) continue; const all = [i]; let held = 0, open = 0, skin = 0; seen[i] = 1; stack.push(i);
+    while (stack.length) { const k = stack.pop(), x = k % side; if (alive?.[k] > 0.5) skin++; for (const [d, ok] of [[-1, x > 0], [1, x < side - 1], [-side, k >= side], [side, k < n - side]]) { if (!ok) continue; const j = k + d; if (core[j]) held++; else if (out[j] <= 0.3) open++; else if (!seen[j]) { seen[j] = 1; stack.push(j); all.push(j); } } }
+    if (held < open && !(skin > 6 && skin > all.length * 0.04)) for (const k of all) out[k] = Math.min(one[k], two[k], 0.3);
+  }
+  return out;
+}
 export function dropSpecks(mask, w, h, least = 0.12) {
   const label = new Int32Array(w * h), stack = [], sizes = [0];
   for (let i = 0; i < w * h; i++) {
@@ -238,6 +254,21 @@ export function standIn([W, H], [w, h], box) {
   return { w: sw, h: sh, x: Math.round(x), y: box.adrift ? Math.round(H - box.y1 * sh) : sh > H ? Math.round(Math.min(0, Math.max(H - sh, 0.07 * H - box.y0 * sh))) : H - sh };
 }
 
+// The picture as it was filmed, in a frame of another shape: as close as it can be with everyone still in it, like a phone
+// would have filmed it. Without anyone to keep in, the whole picture.
+export function reframe([W, H], [w, h], box) {
+  if (!box) return fitBox([W, H], [w, h]); const fit = Math.min(W / w, H / h), cover = Math.max(W / w, H / h), k = Math.max(fit, Math.min(cover, W / ((box.x1 - box.x0) * 1.08 * w), H / ((box.y1 - box.y0) * 1.04 * h)));
+  const at = (size, all, a, b) => (all <= size + 0.5 ? (size - all) / 2 : Math.min(0, Math.max(size - all, size / 2 - ((a + b) / 2) * all))); return { w: w * k, h: h * k, x: at(W, w * k, box.x0, box.x1), y: at(H, h * k, box.y0, box.y1) };
+}
+// The same, but without ever leaving bars: the clip fills the frame, with `box` as near to the middle as its edges allow.
+export function filled([W, H], [w, h], box) {
+  const k = Math.max(W / w, H / h), at = (size, all, a, b) => Math.min(0, Math.max(size - all, size / 2 - ((a + b) / 2) * all)); return { w: w * k, h: h * k, x: at(W, w * k, box?.x0 ?? 0, box?.x1 ?? 1), y: at(H, h * k, box?.y0 ?? 0, box?.y1 ?? 1) };
+}
+// Who such a shot is about: everyone if they fit side by side, and otherwise one person after another.
+export function inTurn(n, { box, solos = [], best }, [W, H], [w, h]) {
+  const k = Math.max(W / w, H / h), one = !box || (box.x1 - box.x0) * w * k <= W * 1.02 ? box : solos.length ? solos[n % solos.length] : best?.box || box;
+  return one && { x0: one.x0, x1: one.x1, y0: one.y0, y1: one.y1 };
+}
 // The whole picture, as big as fits.
 export function fitBox([W, H], [w, h]) {
   const fits = Math.min(W / w, H / h), k = Math.abs(w / h - W / H) < 0.01 ? Math.max(W / w, H / h) : fits;
@@ -263,10 +294,12 @@ export function framing(n, style, box, placed, [W, H], sharp = 1) {
 // ---- Words ----
 // Where the title goes when it's left to us: half on each side of someone in the middle, stacked in the empty side when they
 // stand to one side, big and behind them if it stays readable, and otherwise low, where it never covers a face.
-export function titleSpot([W, H], frameSize, box, fx, solos) {
-  const year = fx.titleKind === 'year' || fx.titleKind === 'song', p = box && standIn([W, H], frameSize, box), z = fx.size / 100;
+// `placed`: where the clip goes, if people stay in the room they were filmed in.
+export function titleSpot([W, H], frameSize, box, fx, solos, placed = null) {
+  if (placed) fx = { ...fx, size: 100, x: 0, y: 0 };
+  const year = fx.titleKind === 'year' || fx.titleKind === 'song', p = placed || (box && standIn([W, H], frameSize, box)), z = fx.size / 100;
   if (fx.titleAt !== 'auto') return { at: fx.titleAt === 'behind' && !box ? 'top' : fx.titleAt };
-  if (!box || (W < H * 0.9 && crowded({ box, solos }, [W, H], frameSize))) return { at: 'low' };
+  if (!box || (!placed && W < H * 0.9 && crowded({ box, solos }, [W, H], frameSize))) return { at: 'low' };
   const mid = p.x + p.w / 2 + (fx.x / 100) * W, x0 = (mid + (box.x0 - 0.5) * p.w * z) / W, x1 = (mid + (box.x1 - 0.5) * p.w * z) / W, head = (p.y + p.h - (1 - box.y0) * p.h * z) / H + fx.y / 100, left = x0 - 0.03, right = 0.97 - x1;
   if (W >= H * 0.9) {
     if (year && left > 0.2 && right > 0.2 && Math.min(left, right) > 0.6 * Math.max(left, right)) return { at: 'sides', x0, x1 };

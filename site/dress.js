@@ -71,6 +71,7 @@ let face = null;
 // Everything an outfit needs, before it is drawn for the first time.
 export const fetchClothes = async (names) => { [face] = await Promise.all([file('face').then((b) => face || readFace(b)), ...names.map(file)]); return Object.fromEntries(await Promise.all(names.map(async (n) => [n, await file(n)]))); };
 
+export const faceShape = () => face;
 export class Dresser {
   constructor(stage) {
     this.stage = stage; const g = this.g = stage.g; this.things = new Map();

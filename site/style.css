@@ -106,9 +106,11 @@ nav a[aria-current] { border-color: var(--lamp); }
 .cards b { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 1px 4px; border-radius: 7px; background: rgb(255 250 240 / .86); }
 .cards b .item { width: 31px; }
 .item { display: block; aspect-ratio: 168 / 132; background: url(wardrobe/items.webp) 0 0 / 800% 500% no-repeat; pointer-events: none; }
+.item.cloth { background-image: url(wardrobe/cloth.webp); background-size: 800% 400%; }
 .cards.wear label { width: 104px; aspect-ratio: auto; height: 104px; background: var(--bg); border-color: var(--line); font-size: 13px; }
 .cards.wear label::before { content: none; }
 .cards.wear .item { width: 84px; margin: 4px auto 0; }
+.cards.wear .item.cloth { width: 74px; margin-top: 5px; }
 .cards.wear span { left: 6px; right: 6px; bottom: 6px; text-align: center; color: var(--text); }
 .cards.wear .plain { display: grid; place-items: center; }
 .cards.wear .plain span { position: static; }
@@ -164,6 +166,7 @@ nav a[aria-current] { border-color: var(--lamp); }
 .tracks li { border-top: 1px solid var(--line); }
 .tracks button { display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; width: 100%; text-align: left; white-space: normal; background: none; color: var(--text); border: 0; border-radius: 8px; padding: 9px 8px; font-weight: 600; }
 .tracks button, .hit button { scroll-margin-block: calc(var(--screen, 0px) + 80px) 130px; }
+.tracks button.plain { grid-template-columns: 1fr; }
 .tracks button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .tracks button i { grid-row: 1 / 3; align-self: center; font: 21px/1 Shrikhand; color: var(--lamp); }
 .tracks button small { font-size: 14px; font-weight: 400; color: var(--soft); }

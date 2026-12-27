@@ -3,27 +3,29 @@ import { listenToRoom } from './ear.js';
 import { fillRange } from './controls.js';
 
 const make = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
-const MOST = 60;
+const MOST = 60, FEW = 8;
 
 // `onPick(hit)` when a song is chosen, `onBeat({ bpm, beat })` while the microphone hears it, `onQuiet()` when listening ends.
 // `onFree(track)` plays a record that is old enough to be free.
 // `steps(hit)` gives what this page says about using it: [text, element or null] for each step.
 export function hitPicker(root, { year, onPick, onFree, onBeat, onQuiet = () => {}, steps, live = false }) {
-  let hits = null, at = year, hit = null, ear = null, loading = null;
-  const find = make('input', { type: 'search', placeholder: 'Song, singer or year', autocomplete: 'off' }), dial = make('input', { type: 'range', min: 1920, max: 2024, value: at }), title = make('output'), list = make('ul', { className: 'tracks' }), card = make('div', { className: 'hit', hidden: true });
-  const years = make('label', { className: 'years' }, 'Hits of ', title, dial); dial.setAttribute('aria-label', 'Year of the hits'); years.hidden = !live;
-  root.replaceChildren(make('label', { className: 'find' }, 'Find a hit', find), card, years, list);
+  let hits = null, at = year, hit = null, ear = null, loading = null, whole = false;
+  const find = make('input', { type: 'search', placeholder: 'Song, singer or year', autocomplete: 'off' }), dial = make('input', { type: 'range', min: 1920, max: 2024, value: at }), title = make('output'), rest = make('button', { type: 'button', className: 'quiet' }), list = make('ul', { className: 'tracks' }), card = make('div', { className: 'hit', hidden: true });
+  // The video page has a year dial of its own, so there this is only a heading.
+  const years = make(live ? 'label' : 'p', { className: 'years' }, 'Hits of ', title, ...(live ? [dial] : [])); dial.setAttribute('aria-label', 'Year of the hits'); rest.onclick = () => { whole = true; show(); };
+  root.replaceChildren(make('label', { className: 'find' }, 'Find a hit', find), make('p', { className: 'note', textContent: live ? 'A hit sets the year and the scene. Play it out loud, and everything here moves to it.' : 'A hit sets the year, the scene and the speed. You add the real song in TikTok or Instagram afterwards, because this site has no right to copy it. For music that plays right here, pick Free music.' }), card, years, list, rest);
 
-  const row = (h) => {
-    const b = make('button', { type: 'button' }, make('i', { textContent: h.year }), h.title, make('small', { textContent: hits.freeRecord(h) ? `${h.by}. Plays here` : h.by })); b.hit = h; b.setAttribute('aria-pressed', h === hit); b.onclick = () => choose(h); return make('li', {}, b);
+  const row = (h, mixed) => {
+    const b = make('button', { type: 'button', className: mixed ? '' : 'plain' }, ...(mixed ? [make('i', { textContent: h.year })] : []), h.title, make('small', { textContent: hits.freeRecord(h) ? `${h.by}. Plays here` : h.by })); b.hit = h; b.setAttribute('aria-pressed', h === hit); b.onclick = () => choose(h); return make('li', {}, b);
   };
   const load = async () => { try { hits ||= await (loading ||= import('./lib/hits.js')); } catch { loading = null; } return hits; };
   async function show() {
     if (!await load()) { list.replaceChildren(make('li', { className: 'none', textContent: "Couldn't load the list. Check your connection and try again." })); return; }
     at = Math.min(hits.LAST, Math.max(hits.FIRST, at)); title.textContent = at; dial.value = at; fillRange(dial);
-    const all = hits.findHits(find.value, at, MOST); list.replaceChildren(...all.map(row)); years.hidden = !live || !!find.value.trim();
+    const mixed = !!find.value.trim(), all = hits.findHits(find.value, at, MOST), some = whole || all.length <= FEW + 3 ? all : all.slice(0, FEW); if (hit && all.includes(hit) && !some.includes(hit)) some.push(hit);
+    list.replaceChildren(...some.map((h) => row(h, mixed))); years.hidden = mixed; rest.hidden = some.length >= all.length; rest.textContent = `Show all ${all.length}`;
     if (!all.length) list.append(make('li', { className: 'none', textContent: "That one isn't in the list. Play it out loud under Beat, or add your own file under My song." }));
-    else if (all.length === MOST) list.append(make('li', { className: 'none', textContent: 'Type more to see fewer.' }));
+    else if (all.length === MOST && rest.hidden) list.append(make('li', { className: 'none', textContent: 'Type more to see fewer.' }));
   }
   function choose(h) { hush(); hit = h; at = h.year; onPick(h); drawCard(); for (const b of list.querySelectorAll('button')) b.setAttribute('aria-pressed', b.hit === h); card.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   function drawCard() {
@@ -62,13 +64,13 @@ export function hitPicker(root, { year, onPick, onFree, onBeat, onQuiet = () => 
   }
   function hush() { ear?.end(); }
 
-  let typing = 0; find.oninput = () => { clearTimeout(typing); typing = setTimeout(show, 120); };
+  let typing = 0; find.oninput = () => { whole = false; clearTimeout(typing); typing = setTimeout(show, 120); };
   dial.oninput = () => { at = Number(dial.value); show(); };
   return {
     listener, hush, redraw: drawCard,
     get hit() { return hit; }, get free() { return hit && hits?.freeRecord(hit); },
     // The year on the page's own dial.
-    turn(y) { if (y === at && list.children.length) return; at = y; if (!hit || !find.value) show(); },
+    turn(y) { if (y === at && list.children.length) return; at = y; whole = false; if (!hit || !find.value) show(); },
     // A hit from saved work, which can come before the list is there.
     async pick(h) { hush(); hit = h; if (await load() && hit === h) drawCard(); }, clear() { hush(); hit = null; card.hidden = true; }, show,
   };

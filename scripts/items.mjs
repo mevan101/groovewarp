@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)('playwright'), browser = awa
 await page.route('**/__items.html', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body>' })); await page.goto(`${base}__items.html`);
 const url = await page.evaluate(async () => {
   const { Stage } = await import('/stage.js'), { Dresser } = await import('/dress.js'), { ITEMS } = await import('/lib/wardrobe.js'), { readFace } = await import('/lib/pose.js');
-  const face = readFace(await (await fetch('/wardrobe/face.bin')).arrayBuffer()), W = 1100, H = 1100, k = 18, ids = Object.keys(ITEMS), cell = [168, 132], sheet = Object.assign(document.createElement('canvas'), { width: 8 * cell[0], height: Math.ceil(ids.length / 8) * cell[1] }), pen = sheet.getContext('2d');
+  const face = readFace(await (await fetch('/wardrobe/face.bin')).arrayBuffer()), W = 1100, H = 1100, k = 18, ids = Object.keys(ITEMS).filter((id) => ITEMS[id].slot !== 'body'), cell = [168, 132], sheet = Object.assign(document.createElement('canvas'), { width: 8 * cell[0], height: Math.ceil(ids.length / 8) * cell[1] }), pen = sheet.getContext('2d');
   const stage = new Stage(document.createElement('canvas')), blank = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = stage.g; blank.getContext('2d'); stage.dresser = new Dresser(stage); await stage.dresser.load(ids); pen.imageSmoothingQuality = 'high';
   ids.forEach((id, n) => {
     const { slot } = ITEMS[id], a = slot === 'neck' || slot === 'lip' ? 0.12 : 0.5, b = slot === 'head' ? 0.14 : 0.03, sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b);

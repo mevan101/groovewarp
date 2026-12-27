@@ -2,7 +2,7 @@
 // device. It normally runs beside the page (see look-worker.js). look.js does the same job for the live camera.
 import { FaceLandmarker, ImageSegmenter } from './vendor/vision/vision.js';
 import { toolbox, surface, softwareOnly } from './look.js';
-import { closeUps, dropSpecks, headSpots } from './lib/plan.js';
+import { agree, closeUps, dropSpecks, headSpots } from './lib/plan.js';
 
 const SIDE = 256, OUT = 512;
 // `care`: 'best' always uses the detailed person finder, 'quick' the small one. Otherwise it depends on how fast this device is.
@@ -11,16 +11,20 @@ export async function openStudio(care = 'auto') {
   const finder = (name, delegate) => make(ImageSegmenter, `${name}.tflite`, delegate, { runningMode: 'IMAGE', outputConfidenceMasks: true, outputCategoryMask: false });
   const open = async (delegate) => ({ delegate, people: await finder('selfie_multiclass_256x256', delegate), face: await make(FaceLandmarker, 'face_landmarker.task', delegate, { runningMode: 'IMAGE', numFaces: 4, minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.5 }) });
   let eyes = null, boxes = [], count = 0;
-  const shut = () => { end(eyes?.people); end(eyes?.face); eyes = null; };
+  const shut = () => { end(eyes?.people); end(eyes?.cloth); end(eyes?.second); end(eyes?.face); eyes = null; };
   if (!softwareOnly()) try { eyes = await open('GPU'); } catch (e) { console.warn(e); shut(); }
   eyes ||= await open('CPU');
 
-  // How sure it is that each dot of one part of the picture is a person, and that it is clothes.
+  // How sure it is that each dot of one part of the picture is a person, and that it is clothes: whatever isn't skin, face or
+  // hair. Asking for clothes themselves leaves holes in busy or badly lit ones.
   const ask = (picture, [x, y, w, h]) => {
     g.drawImage(picture, x * picture.width, y * picture.height, w * picture.width, h * picture.height, 0, 0, SIDE, SIDE);
     const r = eyes.people.segment(small);
     try {
-      const m = r.confidenceMasks, first = m[0].getAsFloat32Array().slice(); if (m.length > 1) return { back: first, worn: m[4].getAsFloat32Array().slice() };
+      const m = r.confidenceMasks, first = m[0].getAsFloat32Array().slice(); if (m.length > 1) { const [hair, skin, face] = [1, 2, 3].map((k) => m[k].getAsFloat32Array()), worn = new Float32Array(first.length); for (let i = 0; i < worn.length; i++) worn[i] = Math.max(0, 1 - 1.15 * (hair[i] + skin[i] + face[i])); 
+        // Each finder misses things that the other one sees, such as a white dress in front of a white wall, so both are asked.
+        if (eyes.second) { const also = eyes.second.segment(small), n = also.confidenceMasks[0].getAsFloat32Array(), two = new Float32Array(n.length), alive = new Float32Array(n.length); for (let i = 0; i < n.length; i++) { first[i] = 1 - first[i]; alive[i] = hair[i] + skin[i] + face[i]; two[i] = Math.min(1, Math.max(0, (n[i] - 0.3) / 0.35)); } also.close(); const sum = agree(first, two, SIDE, alive); for (let i = 0; i < n.length; i++) first[i] = 1 - sum[i]; }
+        return { back: first, worn }; }
       for (let i = 0; i < first.length; i++) first[i] = 1 - first[i]; return { back: first, worn: null }; // the small one only knows people
     } finally { r.close(); }
   };
@@ -49,7 +53,8 @@ export async function openStudio(care = 'auto') {
   };
   // The detailed finder needs graphics hardware to be quick. Without it, a small one does the job in a tenth of the time.
   const pace = () => { let t = 0; for (let i = 0; i < 3; i++) { const a = performance.now(); eyes.people.segment(small).close(); t = performance.now() - a; } return t; };
-  const lighten = async () => { if (care === 'quick' || (care !== 'best' && pace() > 110)) { end(eyes.people); eyes.people = await finder('selfie_segmenter', eyes.delegate); } };
+  // It is the only one that knows clothes, so it stays around for those and has a look now and then.
+  const lighten = async () => { if (care === 'quick' || (care !== 'best' && pace() > 110)) { eyes.cloth = eyes.people; eyes.people = await finder('selfie_segmenter', eyes.delegate); } else eyes.second = await finder('selfie_segmenter', eyes.delegate); };
   g.fillRect(0, 0, SIDE, SIDE); await lighten();
   // Now and then a whole person is missed in a picture, or a sheet of paper counts as part of them. Nobody shrinks or grows
   // that much from one picture to the next, so for a moment the last outline is trusted more.
@@ -68,10 +73,36 @@ export async function openStudio(care = 'auto') {
     }
     tracks = [...next, ...left.map((box) => ({ box, usual: sizeIn(box), seen: 1, held: 0 }))].slice(0, 8);
   };
+  // On a device that can't ask the detailed finder for every picture, it gets a look every few pictures. In between, what it knew
+  // better about people and clothes is kept, wherever the picture still looks the same. `all` is what the small one just said.
+  let sewn = null;
+  const PX = 256, tiny = surface(PX, PX), sight = (picture) => { const t = tiny.getContext('2d', { willReadFrequently: true }); t.drawImage(picture, 0, 0, PX, PX); return t.getImageData(0, 0, PX, PX).data; };
+  const detail = (picture, all, fresh) => {
+    const list = boxes.length ? boxes : [[0, 0, 1, 1]], pair = (b) => sewn.boxes.find((o) => same(o, b)), px = sight(picture);
+    if (fresh || !sewn || sewn.age >= 3 || sewn.boxes.length !== list.length) {
+      const was = all.slice(), quick = eyes.people; Object.assign(eyes, { people: eyes.cloth, second: quick }); try { for (const b of list) lay(all, ask(picture, b), b, b[2] === 1 && b[3] === 1); } finally { Object.assign(eyes, { people: quick, second: null }); }
+      const worn = new Float32Array(OUT * OUT), better = new Float32Array(OUT * OUT); for (let i = 0; i < worn.length; i++) { worn[i] = all[i * 2 + 1]; better[i] = all[i * 2] - was[i * 2]; } sewn = { worn, better, px, boxes: list, age: 0 };
+      sewn.dyes = list.map((b) => { const sum = [0, 0, 0]; let n = 0; for (let y = Math.floor(b[1] * PX); y < Math.min(PX, (b[1] + b[3]) * PX); y++) for (let x = Math.floor(b[0] * PX); x < Math.min(PX, (b[0] + b[2]) * PX); x++) if (worn[Math.floor((y + 0.5) * OUT / PX) * OUT + Math.floor((x + 0.5) * OUT / PX)] > 0.85) { const k = (y * PX + x) * 4; for (let c = 0; c < 3; c++) sum[c] += px[k + c]; n++; } return n ? sum.map((v) => v / n) : null; }); return;
+    }
+    sewn.age++;
+    // The colour of everybody's cheeks tells a hand that moves in front of a shirt from the shirt.
+    const tone = (i) => { const y = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 + 12; return [px[i] / y, px[i + 2] / y]; }, spot = (p) => (Math.min(PX - 1, Math.max(0, Math.floor((p.y / picture.height) * PX))) * PX + Math.min(PX - 1, Math.max(0, Math.floor((p.x / picture.width) * PX)))) * 4;
+    const middle = (l) => l.sort((a, b) => a - b)[1], cheeks = before.map((f) => { const at = [50, 280, 151].map((k) => spot(f[k])), t = at.map(tone); return { x: f[1].x / picture.width, t: [0, 1].map((k) => middle(t.map((c) => c[k]))), rgb: [0, 1, 2].map((k) => middle(at.map((i) => px[i + k]))) }; }), far = (k, c) => Math.hypot(px[k] - c[0], px[k + 1] - c[1], px[k + 2] - c[2]);
+    for (const b of list) {
+      const o = pair(b) || b, dye = sewn.dyes[sewn.boxes.indexOf(o)], kx = o[2] / b[2], ky = o[3] / b[3], x1 = Math.min(OUT, Math.ceil((b[0] + b[2]) * OUT)), y1 = Math.min(OUT, Math.ceil((b[1] + b[3]) * OUT)), mid = b[0] + b[2] / 2, cheek = cheeks.reduce((a, c) => (!a || Math.abs(c.x - mid) < Math.abs(a.x - mid) ? c : a), null);
+      for (let y = Math.floor(b[1] * OUT); y < y1; y++) for (let x = Math.floor(b[0] * OUT); x < x1; x++) {
+        const i = y * OUT + x, k = ((y * PX / OUT | 0) * PX + (x * PX / OUT | 0)) * 4, moved = Math.abs(px[k] - sewn.px[k]) + Math.abs(px[k + 1] - sewn.px[k + 1]) + Math.abs(px[k + 2] - sewn.px[k + 2]) > 48;
+        if (!moved) all[i * 2] = Math.min(1, Math.max(0, all[i * 2] + sewn.better[i])); if (all[i * 2] < 0.15) { all[i * 2 + 1] = 0; continue; }
+        let worn = sewn.worn[Math.min(OUT - 1, Math.max(0, Math.round((y / OUT - b[1]) * ky * OUT + o[1] * OUT))) * OUT + Math.min(OUT - 1, Math.max(0, Math.round((x / OUT - b[0]) * kx * OUT + o[0] * OUT)))] || 0;
+        if (moved && worn > 0.3 && cheek && dye) { const t = tone(k); if (far(k, cheek.rgb) < far(k, dye) * 0.6 && Math.abs(t[0] - cheek.t[0]) < 0.1 && Math.abs(t[1] - cheek.t[1]) < 0.1) worn = 0; }
+        all[i * 2 + 1] = Math.max(all[i * 2 + 1], worn);
+      }
+    }
+  };
   let before = [];
   // `parts`: which parts of the picture to look at one by one, for people further away. `follow`: this picture comes right
   // after the last one, so one closer look at where everyone just was is enough. `only`: just look at that one part.
-  function look(picture, { parts = [], follow = false, wantFaces = false, only = null } = {}) {
+  function look(picture, { parts = [], follow = false, wantFaces = false, wantClothes = false, only = null } = {}) {
     const all = new Float32Array(OUT * OUT * 2);
     if (only) { lay(all, ask(picture, only), only, false); const person = new Uint8ClampedArray(OUT * OUT); for (let i = 0; i < person.length; i++) person[i] = all[i * 2] * 255; return { mask: { w: OUT, h: OUT, person } }; }
     count = follow ? count + 1 : 0;
@@ -81,6 +112,7 @@ export async function openStudio(care = 'auto') {
       const sure = new Uint8Array(OUT * OUT); for (let i = 0; i < sure.length; i++) sure[i] = all[i * 2] * 255; boxes = joined(closeUps(sure, OUT), follow);
     }
     for (const b of boxes) lay(all, ask(picture, b), b, false);
+    if (eyes.cloth && wantClothes) detail(picture, all, !follow);
     const person = new Uint8ClampedArray(OUT * OUT), worn = new Uint8ClampedArray(OUT * OUT); for (let i = 0; i < person.length; i++) { person[i] = all[i * 2] * 255; worn[i] = all[i * 2 + 1] * 255; }
     dropSpecks(person, OUT, OUT, 0.06);
     if (follow) settle(person, worn); else { tracks = []; settle(person, worn); } last = { person: person.slice(), worn: worn.slice() }; // copies, because these are handed over to the page

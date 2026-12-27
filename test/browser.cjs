@@ -24,7 +24,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
   await new Promise((r) => srv.stdout.once('data', r));
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${at('room.wav')}`] });
   // The stand-in for a person is a photo of someone real, so that one is never dressed up: those tests start with everything off.
-  const BARE = { head: 'none', eyes: 'none', neck: 'none', ear: 'none', lip: 'none', colour: '' };
+  const BARE = { body: 'none', head: 'none', eyes: 'none', neck: 'none', ear: 'none', lip: 'none', colour: '' };
   const open = async (opts, wear = BARE) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, ...opts });
     await page.addInitScript((w) => { if (sessionStorage.begun) return; sessionStorage.begun = 1; localStorage.setItem('project', JSON.stringify({ wear: [w] })); localStorage.setItem('live-wear', JSON.stringify([w])); }, wear);
@@ -100,6 +100,15 @@ writeFileSync(at('bad.mp4'), 'not a video');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
       await page.screenshot({ path: at('phone.png'), fullPage: true });
       assert.deepEqual(seen.errors, []);
+    },
+    async 'their own room can stay, and changes to the time'() {
+      const [page, seen] = await open(); await page.setInputFiles('#video', at('person.mp4')); await monitor(page); await tab(page, 'title'); await page.selectOption('#fx-titleKind', 'none');
+      // The same corner of the room: as it was filmed, in the new place, and with the room itself changed.
+      const corner = () => shown(page, 0.12, 0.2, 0.12), face = () => shown(page, 0.5, 0.4, 0.04); await tab(page, 'scene'); await page.selectOption('#fx-keep', 'mine');
+      await page.waitForTimeout(6000); const changed = await corner(), me = await face(); await page.check('[name=where][value=own]', { force: true }); await page.waitForTimeout(1500); const filmed = await corner();
+      assert.ok(changed.reduce((n, v, i) => n + Math.abs(v - filmed[i]), 0) > 90, `the wall changes: ${filmed} ${changed}`); assert.ok(me[0] > 60, `the person stays: ${me}`);
+      await page.check('[name=where][value=scene]', { force: true }); await source(page, 'tap'); await page.fill('#bpm', '120'); await tab(page, 'video'); await slide(page, '#seconds', 1); await page.uncheck('#reveal');
+      const r = await done(page, 'room.mp4'); assert.deepEqual(r.size, [1280, 720]); assert.deepEqual(seen.errors, []);
     },
     async 'a person is put in the scene'() {
       const [page, seen] = await open();
@@ -195,7 +204,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
     async 'the background never hides a face, and nothing leaves the device'() {
       const [page, seen] = await open();
       // As if the person finder saw nobody at all: only the face tracker is left to keep the face in view.
-      await page.route('**/look.js', async (r) => { const x = await r.fetch(), s = await x.text(), t = s.replace('data: onlyPeople(mask, edges)', 'data: onlyPeople(mask, edges).fill(0)'); assert.notEqual(s, t); await r.fulfill({ response: x, body: t }); });
+      await page.route('**/look.js', async (r) => { const x = await r.fetch(), s = await x.text(), t = s.replace('data = onlyPeople(mask, edges)', 'data = onlyPeople(mask, edges).fill(0)'); assert.notEqual(s, t); await r.fulfill({ response: x, body: t }); });
       await page.route('**/live.js', async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('pen.setTransform(1, 0, 0, 1, 0, 0);', '$& window.drawn = [found.face?.[1]];') }); });
       await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
       await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
@@ -247,7 +256,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
     },
     async 'a hit: its year and place, its beat heard in the room, and a silent video for the real song'() {
       const [page, seen] = await open({ permissions: ['microphone'] });
-      await page.waitForSelector('#from-hit .tracks button'); assert.ok(await page.locator('#from-hit .tracks button').count() > 20);
+      await page.waitForSelector('#from-hit .tracks button'); const few = await page.locator('#from-hit .tracks button').count(); assert.ok(few > 4 && few < 12, String(few)); await page.click('#from-hit button:has-text("Show all")'); assert.ok(await page.locator('#from-hit .tracks button').count() > 20);
       await page.fill('#from-hit input[type=search]', 'waterloo abba'); await page.waitForFunction(() => document.querySelectorAll('#from-hit .tracks button').length === 1); await page.click('#from-hit .tracks button');
       assert.equal(await page.textContent('#yearOut'), '1974'); assert.match(await page.textContent('.hit'), /Waterloo.*ABBA/s); assert.ok(await page.isDisabled('#play'));
       for (const a of await page.$$eval('.hit a', (l) => l.map((x) => [x.target, x.rel]))) assert.deepEqual(a, ['_blank', 'noopener noreferrer']);
