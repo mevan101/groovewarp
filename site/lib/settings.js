@@ -39,7 +39,7 @@ export const GROUPS = {
   ],
   // These five are for the live camera.
   hero: [pick('hero', 'What you turn into', 'scene', { scene: 'Suits the place', rock: 'Rock giant', ice: 'Ice', gold: 'Gold statue', light: 'Made of light', stars: 'Night sky' })],
-  mine: [pick('way', 'Your surroundings', 'mine', { mine: 'My own room changes', new: 'A new room behind me' }), range('change', 'How much my room changes', 100, 20, 100)],
+  mine: [pick('way', 'Your surroundings', 'new', { new: 'A new room behind me', mine: 'My own room changes' }), range('change', 'How much my room changes', 100, 20, 100)],
   you: [range('reach', 'How much of you to keep', 60, 0, 100), range('sharp', 'Keep me sharp', 100, 0, 100)],
   hands: [
     pick('palette', 'Colours', 'neon', { neon: 'Neon', scene: 'From the scene', rainbow: 'Moving rainbow', gold: 'Gold', ice: 'Ice', fire: 'Fire', white: 'White light' }),

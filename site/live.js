@@ -114,8 +114,12 @@ const pickPlace = (v) => { state.place = v; loadPlace(); };
 $('places').append(card('where', 'scene', 'Suits the scene', thumbUrl('disco'), true, pickPlace), card('where', 'own', 'Where I am', null, false, pickPlace), ...PLACE_NAMES.map((n) => card('where', n, PLACE_LABELS[n].replace(/^an? /, '').replace(/^./, (x) => x.toUpperCase()), thumbUrl(n), false, pickPlace)));
 buildTabs($('tabs'), (id) => { state.tab = id; hint(); });
 const shows = []; let saving = 0;
+function ensureRoom() {
+  if (!room.asked && state.fx.way === 'mine' && track) { room.asked = true; startRoom().then((f) => { room.find = f; }); }
+}
 function setFx(change) {
   state.fx = { ...state.fx, ...change, ...FIXED }; shows.forEach((f) => f());
+  ensureRoom();
   for (const b of $('presets').children) b.setAttribute('aria-pressed', JSON.stringify({ ...usePreset(state.fx, b.textContent), ...FIXED }) === JSON.stringify(state.fx));
   clearTimeout(saving); saving = setTimeout(() => { try { localStorage.setItem('live-settings', JSON.stringify(state.fx)); } catch { /* private mode */ } }, 400);
 }
@@ -178,7 +182,7 @@ async function begin(open) {
     await loadPlace(); poster(); dressUp();
     newRoom(); track ||= await trackerReady; fx.net = track.mesh; overButtons();
     if (run !== starting) return;
-    if (!room.asked) { room.asked = true; startRoom().then((f) => { room.find = f; }); } // the page doesn't wait for this one
+    ensureRoom(); // only load room.tflite when "My own room changes" is active
     $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; hint();
     if (!looping) { looping = true; watch(); requestAnimationFrame(show); }
   } catch (e) {
