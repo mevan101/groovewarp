@@ -186,20 +186,20 @@ async function begin(open) {
 }
 const useCamera = (want = facing) => begin(async () => {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera here. Open the page in Chrome or Safari.");
-  const old = video.srcObject;
-  let stream;
+  const old = video.srcObject; video.srcObject = null; old?.getTracks().forEach((t) => t.stop());
+  const ask = (mode) => navigator.mediaDevices.getUserMedia({ audio: false, video: mode ? { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } : true });
+  let stream, next = want;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: want, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+    stream = await ask(want);
   } catch (e) {
-    if (old && want !== facing) { stream = null; throw e; }
-    if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+    if (want !== facing && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) { next = facing; stream = await ask(facing); }
+    else if (e.name === 'OverconstrainedError') stream = await ask(null);
     else throw e;
   }
-  old?.getTracks().forEach((t) => t.stop());
   if (videoUrl) { URL.revokeObjectURL(videoUrl); videoUrl = null; }
   video.removeAttribute('src');
   video.srcObject = stream;
-  facing = want; mirrored = facing === 'user';
+  facing = next; mirrored = facing === 'user';
   // Phones that can will keep the picture in focus.
   const lens = stream.getVideoTracks()[0];
   if (lens?.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
