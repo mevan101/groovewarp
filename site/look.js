@@ -54,7 +54,9 @@ export async function openEyes() {
     small.a.getContext('2d').drawImage(whole, part ? part[0] : 0, part ? part[1] : 0, picture.width, picture.height, 0, 0, w, h);
     const r = eyes.people.segmentForVideo(small.a, tick());
     try {
-      if (eyes.simple) return simple(r.confidenceMasks[0], picture);
+      // The quick model sees the cropped picture too. Put its mask back in whole-picture
+      // coordinates just like the detailed model, or a close look gets stretched over the frame.
+      if (eyes.simple) return stay(spread(simple(r.confidenceMasks[0], picture, part), part, whole));
       const back = r.confidenceMasks[0], sure = back.getAsFloat32Array(), kind = r.categoryMask.getAsUint8Array().slice(), data = new Uint8ClampedArray(sure.length);
       for (let i = 0; i < data.length; i++) data[i] = (1 - sure[i]) * 255;
       // Each finder misses things that the other one sees, so what the small one is sure of is added.
@@ -87,13 +89,15 @@ export async function openEyes() {
     return ((b[2] - b[0]) * (b[3] - b[1])) / (w * h) < 0.62 ? [b[0] * k, b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k] : null;
   };
   // The small person finder doesn't say what is skin, so that is judged by the colour of the person's own cheeks.
-  const simple = (m, picture) => {
+  const simple = (m, picture, part) => {
     const sure = m.getAsFloat32Array(), w = m.width, h = m.height, data = new Uint8ClampedArray(sure.length), kind = new Uint8Array(sure.length), f = follow.last?.points;
     for (let i = 0; i < data.length; i++) { const k = Math.min(1, Math.max(0, (sure[i] - 0.12) / 0.5)); data[i] = 255 * k * k * (3 - 2 * k); } // it is often unsure about sleeves
     if (f && small.a.width === w) {
-      const px = small.a.getContext('2d').getImageData(0, 0, w, h).data, k = w / picture.width, tone = (i) => { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], y = r * 0.3 + g * 0.59 + b * 0.11 + 12; return [r / y, b / y]; };
-      const cheek = [50, 280, 151].map((n) => tone(Math.min(h - 1, Math.max(0, Math.round(f[n].y * k))) * w + Math.min(w - 1, Math.max(0, Math.round(f[n].x * k))))), mine = [0, 1].map((n) => cheek.map((c) => c[n]).sort((a, b) => a - b)[1]);
-      const [x0, x1, y0, y1] = [f[234].x, f[454].x, f[10].y, f[152].y].map((v) => v * k), edge = Math.abs(x1 - x0) * 0.2;
+      const px = small.a.getContext('2d').getImageData(0, 0, w, h).data, ox = part?.[0] || 0, oy = part?.[1] || 0, kx = w / picture.width, ky = h / picture.height;
+      const point = (p) => [Math.min(w - 1, Math.max(0, Math.round((p.x - ox) * kx))), Math.min(h - 1, Math.max(0, Math.round((p.y - oy) * ky)))];
+      const tone = (i) => { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], y = r * 0.3 + g * 0.59 + b * 0.11 + 12; return [r / y, b / y]; };
+      const cheek = [50, 280, 151].map((n) => { const [x, y] = point(f[n]); return tone(y * w + x); }), mine = [0, 1].map((n) => cheek.map((c) => c[n]).sort((a, b) => a - b)[1]);
+      const [a, b, c, d] = [f[234], f[454], f[10], f[152]].map(point), [x0, x1, y0, y1] = [a[0], b[0], c[1], d[1]], edge = Math.abs(x1 - x0) * 0.2;
       // Hair is what is beside the head, and whatever has the colour of the spot just above the forehead.
       const over = Math.round(y0 - (y1 - y0) * 0.12) * w + Math.round((x0 + x1) / 2), hair = over >= 0 && over < data.length && data[over] > 120 ? [px[over * 4], px[over * 4 + 1], px[over * 4 + 2]] : null;
       for (let i = 0; i < data.length; i++) if (data[i] > 60) { const x = i % w, y = (i - x) / w, t = tone(i); kind[i] = x > Math.min(x0, x1) - edge && x < Math.max(x0, x1) + edge && y > y0 - edge && y < y1 + edge * 2 ? 3 : Math.abs(t[0] - mine[0]) < 0.13 && Math.abs(t[1] - mine[1]) < 0.13 ? 2 : (y < y1 + edge && x > Math.min(x0, x1) - edge * 4 && x < Math.max(x0, x1) + edge * 4) || (hair && Math.hypot(px[i * 4] - hair[0], px[i * 4 + 1] - hair[1], px[i * 4 + 2] - hair[2]) < 26 && y < y1 + (y1 - y0) * 1.2) ? 1 : 0; }
@@ -118,16 +122,30 @@ export async function openEyes() {
     // A slow device takes turns with the face, unless something is drawn on it ('always'), which would slip off. Hands and the outline are worked out for every picture.
     const slow = cost > 90;
     mask = people(seen);
-    // Someone further away is looked at closer. The part that is looked at stays put for as long as it fits, because moving it loses the hands for a moment.
-    frame = steadyFrame(frame, zone, W, H); let part = seen;
-    if (frame) { const [w, h] = fit({ width: frame[2], height: frame[3] }, 640); if (small.e.width !== w || small.e.height !== h) { small.e.width = w; small.e.height = h; } small.e.getContext('2d').drawImage(seen, ...frame, 0, 0, w, h); part = small.e; }
-    let hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...(frame || [0, 0, W, H]))).filter((h) => isHand(h, W, H));
-    // If a cropped view missed hands that stretched outside the body box, check the whole picture.
-    if (frame && !hands.length && looks % 3 === 0) { hands = eyes.hands.detectForVideo(seen, tick()).landmarks.map((l) => inPixels(l, 0, 0, W, H)).filter((h) => isHand(h, W, H)); if (hands.length) frame = null; }
+    // Someone further away is looked at closer. When full-frame, downscale to 640px so MediaPipe doesn't upload/resize 1280x720 every frame.
+    frame = steadyFrame(frame, zone, W, H);
+    const crop = frame || [0, 0, W, H];
+    const [pw, ph] = fit({ width: crop[2], height: crop[3] }, 640);
+    let part = seen;
+    if (frame || pw < W || ph < H) {
+      if (small.e.width !== pw || small.e.height !== ph) { small.e.width = pw; small.e.height = ph; }
+      small.e.getContext('2d').drawImage(seen, ...crop, 0, 0, pw, ph);
+      part = small.e;
+    }
+    let hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...crop)).filter((h) => isHand(h, W, H));
+    // If a cropped view missed hands that stretched outside the body box, check the whole picture (downscaled).
+    if (frame && !hands.length && looks % 3 === 0) {
+      const [fw, fh] = fit(seen, 640);
+      if (small.e.width !== fw || small.e.height !== fh) { small.e.width = fw; small.e.height = fh; }
+      small.e.getContext('2d').drawImage(seen, 0, 0, W, H, 0, 0, fw, fh);
+      hands = eyes.hands.detectForVideo(small.e, tick()).landmarks.map((l) => inPixels(l, 0, 0, W, H)).filter((h) => isHand(h, W, H));
+      if (hands.length) frame = null;
+    }
     if (!wantFace) faces = [];
-    else if (!slow || wantFace === 'always' || looks % 2 === 1 || !faces.length) {
+    else if (wantFace === 'always' || !faces.length || (slow ? looks % 4 === 1 : looks % 3 === 1)) {
       const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
-      faces = see(seen, 0, 0, W, H);
+      const faceSource = !frame && part !== seen ? part : seen;
+      faces = see(faceSource, 0, 0, W, H);
       // Small faces are found by looking closer.
       if (!faces.length) for (const [x, y, s] of faceSpots(mask, lastFace, [W, H])) { if (s < 16) continue; closer(seen, x, y, s); faces = see(small.b, x, y, s, s); if (faces.length) break; }
       lastFace = faces[0] || lastFace;
@@ -149,9 +167,10 @@ export async function openEyes() {
     try { eyes = await all('CPU'); if (time() > quick) { shut(eyes); eyes = null; } } catch (e) { shut(eyes); eyes = null; if (!had) throw e; }
     if (!eyes) { eyes = await all('GPU'); time(); }
   }
-  // Where the detailed person finder is slow, a much smaller one takes over.
+  // Where the detailed person finder is slow, a much smaller one takes over; only run both on fast hardware.
   const lighten = async () => {
-    const slow = eyes.outline >= 100; if (slow) end(eyes.people);
+    const slow = eyes.outline >= 75; if (slow) end(eyes.people);
+    if (!slow && eyes.outline >= 45) return;
     const quick = await make(ImageSegmenter, 'selfie_segmenter.tflite', eyes.delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
     if (slow) Object.assign(eyes, { people: quick, simple: true }); else eyes.second = quick;
   };

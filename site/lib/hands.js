@@ -89,13 +89,13 @@ export class Doorway {
 export const isHand = (h, W, H) => h.filter((p) => p.x > 0 && p.y > 0 && p.x < W && p.y < H).length > 13 && palmSize(h) > Math.min(W, H) * 0.012 && palmSize(h) < Math.max(W, H) * 0.7;
 // Where a closer look may find a face: around the last one, and at the top of whoever takes up most of the picture. In pixels: [x, y, side].
 export function faceSpots({ w, h, data }, last, [W, H]) {
-  const spots = [], k = W / w;
+  const spots = [], kx = W / w, ky = H / h;
   if (last) { const s = Math.abs(last[454].x - last[234].x) * 3.2; spots.push([last[1].x - s / 2, last[1].y - s / 2, s]); }
   const big = groups(w, h, (i) => data[i] > 127).list.reduce((a, g) => (g && (!a || g.n > a.n) ? g : a), null);
   if (big && big.n > w * h * 0.01) {
     let sum = 0, n = 0; const end = Math.min(big.y1, big.y0 + Math.max(4, (big.y1 - big.y0) * 0.2));
     for (let y = big.y0; y <= end; y++) for (let x = big.x0; x <= big.x1; x++) if (data[y * w + x] > 127) { sum += x; n++; }
-    const s = Math.max(big.x1 - big.x0, (big.y1 - big.y0) * 0.6) * k; spots.push([(sum / Math.max(1, n)) * k - s / 2, big.y0 * k - s * 0.15, s]);
+    const s = Math.max((big.x1 - big.x0) * kx, (big.y1 - big.y0) * ky * 0.6); spots.push([(sum / Math.max(1, n)) * kx - s / 2, big.y0 * ky - s * 0.15, s]);
   }
   return spots;
 }
@@ -127,11 +127,16 @@ export function onlyPeople({ w, h, data, kind, simple = false }, face = null) {
   // `face` is [left, top, right, bottom] in dots.
   if (face && face[3] - face[1] > h * 0.14) gaps.list.forEach((g, k) => { if (g && g.x0 > 0 && g.y0 > face[3] - (face[3] - face[1]) * 0.1 && g.x1 < w - 1 && g.n < w * h * 0.25) fill[k] = true; });
   for (let i = 0; i < out.length; i++) if (fill[gaps.label[i]]) out[i] = 255;
-  // A chest that was partly missed is made whole: under a near face, as wide as two faces, where most of it was found already.
+  // A chest that was partly missed is joined between its visible sides. Do not fill the
+  // whole rectangle: that turns the room beside someone's shoulders into part of them.
   if (face && face[3] - face[1] > h * 0.14) {
     const mid = (face[0] + face[2]) / 2, wide = face[2] - face[0], box = [Math.max(0, mid - wide), face[3] + wide * 0.45, Math.min(w, mid + wide), Math.min(h, face[3] + wide * 3)].map(Math.round); let n = 0, all = 0;
     for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) { all++; if (out[y * w + x] > 90) n++; }
-    if (all && n / all > 0.45) for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) out[y * w + x] = 255;
+    if (all && n / all > 0.45) for (let y = box[1]; y < box[3]; y++) {
+      let left = box[2], right = box[0], seen = 0;
+      for (let x = box[0]; x < box[2]; x++) if (out[y * w + x] > 90) { left = Math.min(left, x); right = Math.max(right, x); seen++; }
+      if (seen > (box[2] - box[0]) * 0.2) for (let x = left; x <= right; x++) out[y * w + x] = Math.max(out[y * w + x], data[y * w + x], 180);
+    }
   }
   return out;
 }

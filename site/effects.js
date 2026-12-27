@@ -4,20 +4,24 @@ import { TIPS, palmOf, palmSize, middle } from './lib/hands.js';
 export const PALETTES = { neon: ['#ff4fa3', '#3fd8ff', '#ffc845', '#8dff6a', '#b58cff'], gold: ['#ffd76a', '#ffb52e', '#fff0b8', '#e8932a', '#ffe08f'], ice: ['#8fe9ff', '#4fb4ff', '#d8f6ff', '#6f8bff', '#b7e0ff'], fire: ['#ff5a1f', '#ffb02e', '#ff2e4d', '#ffe06a', '#ff7f3f'], white: ['#ffffff', '#fff3dd', '#e6f1ff', '#ffffff', '#fdf6ff'] };
 let thick = 1, glow = 1;
 export const glowLine = (g, points, colour, width) => {
+  if (points.length < 2) return;
   width *= thick;
   g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = colour; g.beginPath();
   points.forEach((p, i) => { const q = points[i + 1]; if (!i) g.moveTo(p.x, p.y); else if (q) g.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2); else g.lineTo(p.x, p.y); });
-  for (const [k, a] of [[11, 0.07 * glow], [6, 0.12 * glow], [3, 0.25 * glow], [1.4, 0.9]]) { g.globalAlpha = Math.min(1, a); g.lineWidth = width * k; g.stroke(); }
-  g.globalAlpha = 0.8; g.strokeStyle = '#fff'; g.lineWidth = width * 0.42; g.stroke(); g.restore();
+  const passes = glow > 0.02 ? [[8, 0.09 * glow], [3.2, 0.28 * glow], [1.35, 0.92]] : [[1.35, 0.92]];
+  for (const [k, a] of passes) { g.globalAlpha = Math.min(1, a); g.lineWidth = width * k; g.stroke(); }
+  g.globalAlpha = 0.85; g.strokeStyle = '#fff'; g.lineWidth = width * 0.42; g.stroke(); g.restore();
 };
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const orbs = new Map();
 // A soft round light, painted once for each colour.
 const fullHex = (c) => (c.length === 4 && c[0] === '#' ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}` : c);
 const orb = (colour) => { const hex = fullHex(colour); if (!orbs.has(hex)) { const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d'), f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, '#fff'); f.addColorStop(0.16, hex); f.addColorStop(0.42, `${hex}66`); f.addColorStop(1, `${hex}00`); g.fillStyle = f; g.fillRect(0, 0, 128, 128); if (orbs.size > 80) orbs.clear(); orbs.set(hex, c); } return orbs.get(hex); };
-export const light = (g, x, y, r, colour, alpha = 1) => { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, alpha); g.drawImage(orb(colour), x - r, y - r, r * 2, r * 2); g.restore(); };
+export const drawOrb = (g, x, y, r, colour, alpha = 1) => { g.globalAlpha = Math.min(1, Math.max(0, alpha)); g.drawImage(orb(colour), x - r, y - r, r * 2, r * 2); };
+export const light = (g, x, y, r, colour, alpha = 1) => { g.save(); g.globalCompositeOperation = 'lighter'; drawOrb(g, x, y, r, colour, alpha); g.restore(); };
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
 const SCALE = [220, 261.6, 293.7, 329.6, 440, 523.3, 587.3, 659.3];
+const NOTE_NAMES = ['A3', 'C4', 'D4', 'E4', 'A4', 'C5', 'D5', 'E5'];
 
 export class Effects {
   constructor() { this.bits = []; this.ink = []; this.pens = new Map(); this.was = []; this.rings = []; this.echoes = []; this.down = new Set(); this.trails = []; }
@@ -64,12 +68,13 @@ export class Effects {
     hands.forEach((h) => {
       const right = hands.length === 2 ? palmOf(h).x > palmOf(hands.find((o) => o !== h)).x : palmOf(h).x > W / 2;
       TIPS.slice(1).forEach((t, i) => {
-        const id = (right ? 4 : 0) + i, near = gap(h[4], h[t]) / palmSize(h), c = colours[id % colours.length], on = near < (this.down.has(id) ? 0.42 : 0.3);
-        light(g, h[t].x, h[t].y, (on ? 34 : 20) * u, c, 0.95);
-        if (near < 1.1) glowLine(g, [h[4], h[t]], c, (on ? 2.2 : 0.7) * u * (1.2 - near));
-        if (on) { down.add(id); if (!this.down.has(id)) { this.rings.push({ ...middle(h[4], h[t]), age: 0, colour: c }); this.spark(h[t].x, h[t].y, 0, -160 * u, c, 1.5, 1.2, 'note'); play(SCALE[id]); } }
+        const id = (right ? 4 : 0) + i, near = gap(h[4], h[t]) / palmSize(h), c = colours[id % colours.length], on = near < (this.down.has(id) ? 0.48 : 0.36);
+        light(g, h[t].x, h[t].y, (on ? 42 : 22) * u, c, on ? 1 : 0.85);
+        if (near < 1.2) glowLine(g, [h[4], h[t]], c, (on ? 2.4 : 0.75) * u * (1.25 - near));
+        g.save(); g.font = `600 ${Math.round((on ? 15 : 12) * u)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = on ? '#fff' : c; g.globalAlpha = on ? 0.95 : 0.75; g.fillText(NOTE_NAMES[id], h[t].x, h[t].y - (on ? 18 : 13) * u); g.restore();
+        if (on) { down.add(id); if (!this.down.has(id)) { const m = middle(h[4], h[t]); this.rings.push({ ...m, age: 0, colour: c }); this.spark(h[t].x, h[t].y, (Math.random() - 0.5) * 40 * u, -170 * u, c, 1.5, 1.25, 'note'); play(SCALE[id]); } }
       });
-      light(g, h[4].x, h[4].y, 24 * u, '#ffffff', 0.7 + 0.2 * Math.sin(time * 5));
+      light(g, h[4].x, h[4].y, 26 * u, '#ffffff', 0.75 + 0.2 * Math.sin(time * 5));
     });
     this.down = down;
   }
@@ -89,30 +94,64 @@ export class Effects {
 
   // Coloured shadows of where you just were, like long exposure on a dance floor. Takes one picture for each look.
   remember(picture, mask, colours) {
-    const c = this.echoes.length > 13 ? this.echoes.shift() : document.createElement('canvas'), w = c.width = Math.round(picture.width / 2), h = c.height = Math.round(picture.height / 2), g = c.getContext('2d');
-    g.drawImage(mask, 0, 0, w, h); g.globalCompositeOperation = 'source-in'; g.drawImage(picture, 0, 0, w, h); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.62; g.fillStyle = colours[(this.turn = (this.turn || 0) + 1) % colours.length]; g.fillRect(0, 0, w, h); this.echoes.push(c);
+    const w = Math.round(picture.width / 2), h = Math.round(picture.height / 2);
+    const c = this.echoes.length > 11 ? this.echoes.shift() : document.createElement('canvas');
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d');
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h);
+    g.drawImage(mask, 0, 0, w, h); g.globalCompositeOperation = 'source-in'; g.drawImage(picture, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.72; g.fillStyle = colours[(this.turn = (this.turn || 0) + 1) % colours.length]; g.fillRect(0, 0, w, h);
+    this.echoes.push(c);
   }
   trail(g, { pulse, amount }) {
     if (this.echoes.length < 3) return;
-    const now = this.echoes.at(-1), all = this.all ||= document.createElement('canvas'), a = all.getContext('2d'); all.width = now.width; all.height = now.height;
-    a.globalCompositeOperation = 'lighter'; const list = this.echoes.slice(0, -2).filter((_, i) => i % 2 === 0); list.forEach((e, i) => { a.globalAlpha = Math.min(1, ((i + 1) / list.length) * (0.55 + 0.4 * pulse) * amount); a.drawImage(e, 0, 0); });
+    const now = this.echoes.at(-1), all = this.all ||= document.createElement('canvas'), a = all.getContext('2d');
+    if (all.width !== now.width || all.height !== now.height) { all.width = now.width; all.height = now.height; }
+    a.globalCompositeOperation = 'source-over'; a.globalAlpha = 1; a.clearRect(0, 0, all.width, all.height);
+    a.globalCompositeOperation = 'lighter'; const list = this.echoes.slice(0, -1);
+    list.forEach((e, i) => { const k = (i + 1) / list.length; a.globalAlpha = Math.min(0.95, k * k * (0.48 + 0.35 * pulse) * amount); a.drawImage(e, 0, 0); });
     a.globalCompositeOperation = 'destination-out'; a.globalAlpha = 1; a.drawImage(now, 0, 0); // never on top of you
     g.save(); g.globalCompositeOperation = 'screen'; g.drawImage(all, 0, 0, g.canvas.width, g.canvas.height); g.restore();
   }
 
-  sparks(hands, shapes, { u, colours, pulse, dt, amount = 1 }) {
+  sparks(hands, shapes, { u, colours, pulse, dt, amount = 1 }, g = null) {
     this.was.length = hands.length;
+    this.lastPos ||= []; this.lastPos.length = hands.length;
     hands.forEach((h, i) => {
-      const c = palmOf(h), r = palmSize(h), was = this.was[i];
+      const c = palmOf(h), r = palmSize(h), was = this.was[i], prev = this.lastPos[i];
+      const vx = prev && dt > 0 ? Math.max(-600 * u, Math.min(600 * u, (c.x - prev.x) / dt)) : 0;
+      const vy = prev && dt > 0 ? Math.max(-600 * u, Math.min(600 * u, (c.y - prev.y) / dt)) : 0;
+      const speed = Math.hypot(vx, vy) / (u || 1);
+      this.lastPos[i] = { x: c.x, y: c.y };
       const pick = () => colours[Math.floor(Math.random() * colours.length)];
-      if (shapes[i] === 'open') {
-        for (const t of TIPS) if (Math.random() < dt * 34 * amount) this.spark(h[t].x, h[t].y, (Math.random() - 0.5) * 60 * u, (-90 - Math.random() * 120) * u, pick(), 0.9, 1 + pulse, Math.random() < 0.3 ? 'star' : 'dot');
-        // Opening a fist throws everything out.
-        if (was === 'fist') for (let k = 0; k < 90 * amount; k++) { const a = Math.random() * 6.283, v = (160 + Math.random() * 480) * u; this.spark(c.x, c.y, Math.cos(a) * v, Math.sin(a) * v - 80 * u, pick(), 1.4, 1.6, ['dot', 'star', 'paper'][k % 3]); }
-      } else if (shapes[i] === 'fist' && Math.random() < dt * 60 * amount) {
-        const a = Math.random() * 6.283, d = r * 1.9; this.spark(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, -Math.cos(a) * d * 2.4, -Math.sin(a) * d * 2.4, pick(), 0.4, 1, 'dot');
+      if (shapes[i] === 'open' || (shapes[i] !== 'fist' && speed > 220)) {
+        const boost = 1 + Math.min(2.2, speed / 260);
+        for (const t of TIPS) {
+          if (g && shapes[i] === 'open') light(g, h[t].x, h[t].y, (16 + 10 * pulse) * u, colours[t % colours.length], 0.75 * glow);
+          if (Math.random() < dt * 42 * amount * boost) this.spark(h[t].x, h[t].y, vx * 0.28 + (Math.random() - 0.5) * 90 * u, vy * 0.28 + (-100 - Math.random() * 140) * u, pick(), 0.95, (1 + pulse * 0.8), Math.random() < 0.35 ? 'star' : 'dot');
+        }
+        // Opening a fist throws everything out with a bright shockwave ring.
+        if (was === 'fist' && shapes[i] === 'open') {
+          this.rings.push({ x: c.x, y: c.y, age: 0, colour: pick() });
+          for (let k = 0; k < 105 * amount; k++) { const a = Math.random() * 6.283, v = (180 + Math.random() * 520) * u; this.spark(c.x, c.y, Math.cos(a) * v + vx * 0.25, Math.sin(a) * v - 90 * u + vy * 0.25, pick(), 1.45, 1.65, ['dot', 'star', 'paper'][k % 3]); }
+        }
+      } else if (shapes[i] === 'fist') {
+        if (g) light(g, c.x, c.y, r * (1.2 + 0.25 * pulse), colours[i % colours.length], 0.55 * glow);
+        if (Math.random() < dt * 75 * amount) {
+          const a = Math.random() * 6.283, d = r * 2.1; this.spark(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, -Math.cos(a) * d * 2.6, -Math.sin(a) * d * 2.6, pick(), 0.42, 1.1, 'dot');
+        }
       }
       if (shapes[i] !== 'other') this.was[i] = shapes[i];
+    });
+  }
+
+  // Show glowing pen tips when pointing/pinching so air-drawing feels accurate.
+  cursor(g, hands, shapes, { u, colours, pulse }) {
+    hands.forEach((h, i) => {
+      if (shapes[i] !== 'point' && shapes[i] !== 'pinch') return;
+      const p = shapes[i] === 'pinch' ? middle(h[4], h[8]) : h[8], c = colours[this.ink.length % colours.length];
+      light(g, p.x, p.y, (18 + 8 * pulse) * u, c, 0.9);
+      g.save(); g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, 4 * u * thick, 0, 7); g.fill(); g.restore();
     });
   }
 
@@ -218,5 +257,5 @@ export class Effects {
     g.restore();
   }
 
-  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); this.was = []; this.drew = null; }
+  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); this.was = []; this.lastPos = []; this.drew = null; }
 }

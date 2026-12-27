@@ -55,6 +55,20 @@ test('the outline loses things that are not people, and gets no holes in the mid
   assert.deepEqual([at(20, 15), at(50, 10), at(20, 37), at(29, 37)], [255, 0, 255, 0]); // someone, a lamp, a doubtful hole, a real gap
 });
 
+test('repairing a partly missed chest does not keep the room beside it', () => {
+  const w = 100, h = 100, data = new Uint8ClampedArray(w * h), kind = new Uint8Array(w * h);
+  const put = (x, y, a, b, value = 255, label = 2) => {
+    for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) { data[j * w + i] = value; kind[j * w + i] = label; }
+  };
+  put(40, 8, 20, 22, 255, 3); // face
+  put(34, 30, 32, 65); // body, narrower than the repair box
+  put(48, 45, 4, 35, 20, 0); // a doubtful vertical hole in the shirt
+  const out = onlyPeople({ w, h, data, kind }, [40, 8, 60, 30]);
+  assert.ok(out[55 * w + 50] > 90, 'the missed shirt is joined');
+  assert.equal(out[55 * w + 31], 0, 'the room beside the shoulder stays out');
+  assert.equal(out[80 * w + 69], 0, 'the repair is not a solid rectangle');
+});
+
 // The open hand from the photo, upright, with some fingers folded, put anywhere at any size.
 function upright(x, y, size, folded = [], flip = 1) {
   const h = hand('left_hands'), a = Math.atan2(h[9].y - h[0].y, h[9].x - h[0].x) + Math.PI / 2, k = size / palmSize(h), c = Math.cos(-a), s = Math.sin(-a);
