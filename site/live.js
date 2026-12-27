@@ -115,7 +115,8 @@ $('places').append(card('where', 'scene', 'Suits the scene', thumbUrl('disco'), 
 buildTabs($('tabs'), (id) => { state.tab = id; hint(); });
 const shows = []; let saving = 0;
 function ensureRoom() {
-  if (!room.asked && state.fx.way === 'mine' && track) { room.asked = true; startRoom().then((f) => { room.find = f; }); }
+  if (!track || state.fx.way !== 'mine' || room.asked) return;
+  room.asked = true; startRoom().then((f) => { room.find = f; });
 }
 function setFx(change) {
   state.fx = { ...state.fx, ...change, ...FIXED }; shows.forEach((f) => f());
