@@ -421,6 +421,7 @@ function show(ms) {
   if (state.mode === 'draw') {
     fx.cursor(pen, found.hands, shapes, o);
     if (show.last !== fresh) {
+      if (shapes.some((s) => s === 'point' || s === 'pinch')) wipe.reset();
       const canWipe = wipe.see(shapes.includes('fist'), now);
       const drawShapes = canWipe ? shapes : shapes.map((s) => (s === 'fist' ? 'other' : s));
       fx.draw(found.hands, drawShapes, o);
