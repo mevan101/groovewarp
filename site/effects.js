@@ -13,7 +13,8 @@ export const glowLine = (g, points, colour, width) => {
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const orbs = new Map();
 // A soft round light, painted once for each colour.
-const orb = (colour) => { if (!orbs.has(colour)) { const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d'), f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, '#fff'); f.addColorStop(0.16, colour); f.addColorStop(0.42, `${colour}66`); f.addColorStop(1, `${colour}00`); g.fillStyle = f; g.fillRect(0, 0, 128, 128); if (orbs.size > 80) orbs.clear(); orbs.set(colour, c); } return orbs.get(colour); };
+const fullHex = (c) => (c.length === 4 && c[0] === '#' ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}` : c);
+const orb = (colour) => { const hex = fullHex(colour); if (!orbs.has(hex)) { const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d'), f = g.createRadialGradient(64, 64, 0, 64, 64, 64); f.addColorStop(0, '#fff'); f.addColorStop(0.16, hex); f.addColorStop(0.42, `${hex}66`); f.addColorStop(1, `${hex}00`); g.fillStyle = f; g.fillRect(0, 0, 128, 128); if (orbs.size > 80) orbs.clear(); orbs.set(hex, c); } return orbs.get(hex); };
 export const light = (g, x, y, r, colour, alpha = 1) => { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = Math.min(1, alpha); g.drawImage(orb(colour), x - r, y - r, r * 2, r * 2); g.restore(); };
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
 const SCALE = [220, 261.6, 293.7, 329.6, 440, 523.3, 587.3, 659.3];
@@ -21,7 +22,7 @@ const SCALE = [220, 261.6, 293.7, 329.6, 440, 523.3, 587.3, 659.3];
 export class Effects {
   constructor() { this.bits = []; this.ink = []; this.pens = new Map(); this.was = []; this.rings = []; this.echoes = []; this.down = new Set(); this.trails = []; }
   set({ thickness = 1, glowing = 1 }) { thick = thickness; glow = glowing; }
-  spark(x, y, vx, vy, colour, life = 1, size = 1, kind = 'dot') { if (this.bits.length < 1100) this.bits.push({ x, y, vx, vy, colour, life, full: life, size, kind, spin: Math.random() * 6 }); }
+  spark(x, y, vx, vy, colour, life = 1, size = 1, kind = 'dot', text = null) { if (this.bits.length < 1100) this.bits.push({ x, y, vx, vy, colour, life, full: life, size, kind, text, spin: Math.random() * 6 }); }
 
   // The frame of the time window: a neon tube with bright corners.
   edge(g, p, { u, colours, pulse, time }) {
@@ -100,6 +101,7 @@ export class Effects {
   }
 
   sparks(hands, shapes, { u, colours, pulse, dt, amount = 1 }) {
+    this.was.length = hands.length;
     hands.forEach((h, i) => {
       const c = palmOf(h), r = palmSize(h), was = this.was[i];
       const pick = () => colours[Math.floor(Math.random() * colours.length)];
@@ -123,7 +125,7 @@ export class Effects {
       if (shapes[i] !== 'point' && shapes[i] !== 'pinch') return;
       const p = shapes[i] === 'pinch' ? middle(h[4], h[8]) : h[8];
       // The same hand can change place in the list, so carry on the line that ended nearest.
-      const away = (l) => Math.hypot(l.points.at(-1).x - p.x, l.points.at(-1).y - p.y); let line = [...this.pens.values()].filter((l) => !drawing.has(l) && away(l) < reach).sort((a, b) => away(a) - away(b))[0];
+      const away = (l) => Math.hypot(l.points.at(-1).x - p.x, l.points.at(-1).y - p.y); let line = [...this.pens.values()].filter((l) => !drawing.has(l) && l.points.length > 0 && away(l) < reach).sort((a, b) => away(a) - away(b))[0];
       if (!line) { line = { points: [], colour: colours[this.ink.length % colours.length] }; this.ink.push(line); if (this.ink.length > 60) this.ink.shift(); }
       const last = line.points.at(-1), s = last ? { x: last.x + (p.x - last.x) * ease, y: last.y + (p.y - last.y) * ease } : { x: p.x, y: p.y };
       if (!last || Math.hypot(s.x - last.x, s.y - last.y) > 1.5 * u) line.points.push(s);
@@ -136,7 +138,10 @@ export class Effects {
 
   // Drawings, sparks and notes move every picture, even between two looks at the hands.
   move(g, { u, dt, pulse, time, fade }) {
-    if (fade) this.ink = this.ink.filter((l) => { if (time - l.seen > fade) l.points.splice(0, Math.ceil(l.points.length * dt * 3) + 1); return l.points.length > 1 || time - l.seen < 0.3; });
+    if (fade) {
+      this.ink = this.ink.filter((l) => { if (time - l.seen > fade) l.points.splice(0, Math.ceil(l.points.length * dt * 3) + 1); return l.points.length > 1 || time - l.seen < 0.3; });
+      for (const l of this.pens.keys()) if (!l.points.length || !this.ink.includes(l)) this.pens.delete(l);
+    }
     this.rings = this.rings.filter((r) => (r.age += dt) < 0.7);
     for (const r of this.rings) { const k = r.age / 0.7; g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - k; g.strokeStyle = r.colour; g.lineWidth = 6 * u * (1 - k) * thick; g.beginPath(); g.arc(r.x, r.y, (18 + 120 * Math.sqrt(k)) * u, 0, 7); g.stroke(); g.restore(); light(g, r.x, r.y, (60 * (1 - k) + 10) * u, r.colour, 1 - k); }
     for (const l of this.ink) if (l.points.length > 1) glowLine(g, l.points, l.colour, (2.1 + pulse) * u);
@@ -159,13 +164,13 @@ export class Effects {
     this.next = (this.next || 0) - dt;
     if (open < 0.34 || this.next > 0) return;
     this.next = 0.16; const m = middle(face[13], face[14]);
-    this.spark(m.x, m.y, (Math.random() - 0.5) * 240 * u, (-140 - Math.random() * 120) * u, colours[Math.floor(Math.random() * colours.length)], 1.7, 1.1, { hearts: 'heart', fire: 'star' }[mouth] || 'note');
-    if (mouth === 'hearts') this.bits.at(-1).text = '\u2665\uFE0E';
+    this.spark(m.x, m.y, (Math.random() - 0.5) * 240 * u, (-140 - Math.random() * 120) * u, colours[Math.floor(Math.random() * colours.length)], 1.7, 1.1, { hearts: 'heart', fire: 'star' }[mouth] || 'note', mouth === 'hearts' ? '\u2665\uFE0E' : null);
     if (mouth === 'fire') { this.next = 0.03; }
   }
 
   // Every point the tracker sees on the face, with the eyes, brows, irises and lips picked out.
   mesh(g, face, { u, colours, pulse, facePower: k = 0.8 }) {
+    if (!this.net) return;
     u *= Math.min(1.6, Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / (300 * u)); // finer lines on a smaller face
     const stroke = (list, colour, width, alpha) => { g.strokeStyle = colour; g.lineWidth = width * u; g.globalAlpha = alpha; g.beginPath(); for (const [a, b] of list) if (face[a] && face[b]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); };
     g.save(); g.lineCap = 'round'; g.globalCompositeOperation = 'lighter';
@@ -178,6 +183,7 @@ export class Effects {
 
   // The face covered in little mirrors that catch the lights.
   mirror(g, face, { colours, pulse, time, facePower: k }) {
+    if (!this.net) return;
     const T = this.net.TESSELATION; g.save(); g.lineWidth = 0.6;
     // The outline list holds each triangle as three edges in a row.
     for (let i = 0; i + 2 < T.length; i += 3) {
@@ -190,6 +196,7 @@ export class Effects {
     this.features(g, face, '#ffffff', 1.1, k); g.restore();
   }
   features(g, face, colour, width, alpha) {
+    if (!this.net) return;
     const s = Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / 300; g.save(); g.globalAlpha = alpha; g.strokeStyle = colour; g.lineWidth = width * 1.8 * s; g.lineCap = 'round'; g.beginPath();
     for (const n of ['LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS']) for (const [a, b] of this.net[n]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); g.restore();
   }
@@ -211,5 +218,5 @@ export class Effects {
     g.restore();
   }
 
-  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); }
+  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); this.was = []; this.drew = null; }
 }

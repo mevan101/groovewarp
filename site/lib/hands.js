@@ -8,7 +8,7 @@ export const palmSize = (h) => Math.max(1, far(h[0], h[9]));
 export function shapeOf(h) {
   const size = palmSize(h), up = [8, 12, 16, 20].map((t) => far(h[t], h[0]) > far(h[t - 2], h[0]) * 1.12);
   const n = up.filter(Boolean).length, thumb = far(h[4], h[17]) > far(h[2], h[17]) * 1.15;
-  if (n && far(h[4], h[8]) < size * 0.32) return 'pinch';
+  if (far(h[4], h[8]) < size * 0.32 && far(h[8], h[0]) > far(h[6], h[0]) * 0.95 && (n || far(h[8], h[0]) > size * 1.15)) return 'pinch';
   if (n === 4) return 'open';
   if (up[0] && up[1] && n === 2) return 'peace';
   if (up[0] && up[3] && n === 2) return 'horns'; // first and little finger
@@ -18,10 +18,11 @@ export function shapeOf(h) {
   return n ? 'other' : 'fist';
 }
 
-// Two hands making a heart: thumbs together below, first fingers together above, and room in between.
+// Two hands making a heart: thumbs together below, first fingers curving inward to meet above, and knuckles forming the wider sides.
 export function isHeart(a, b) {
   const size = Math.max(palmSize(a), palmSize(b)), thumbs = middle(a[4], b[4]), tips = middle(a[8], b[8]);
-  return far(a[4], b[4]) < size * 0.55 && far(a[8], b[8]) < size * 0.6 && thumbs.y - tips.y > size * 0.45 && far(a[0], b[0]) > size * 0.7;
+  const thumbGap = far(a[4], b[4]), tipGap = far(a[8], b[8]), knuckleGap = far(a[5], b[5]);
+  return thumbGap < size * 0.42 && tipGap < size * 0.45 && thumbs.y - tips.y > size * 0.55 && far(a[0], b[0]) > size * 0.9 && knuckleGap > size * 0.9 && knuckleGap > tipGap * 1.4;
 }
 
 // The four corners of a frame made with both hands: thumb and first finger of each, in drawing order.
@@ -43,7 +44,8 @@ export function handShape(g, h) {
 
 // Says yes once when a shape has been held for a while, then waits until it is let go.
 export class Hold {
-  constructor(seconds) { this.need = seconds; this.since = null; this.done = false; }
+  constructor(seconds) { this.need = seconds; this.since = null; this.done = false; this.gone = null; }
+  reset() { this.since = null; this.done = false; this.gone = null; }
   see(on, now) {
     if (!on) { this.gone ??= now; if (now - this.gone > 0.25) { this.since = null; this.done = false; } return false; }
     this.gone = null; this.since ??= now;
@@ -146,7 +148,7 @@ export function steadyFrame(last, want, W, H) {
 const steady = (last, now, dt, size) => now.map((p, i) => {
   const o = last.points[i], v = last.speed[i], vx = (p.x - o.x) / dt, vy = (p.y - o.y) / dt, a = 1 / (1 + 1 / (6.283 * 1.5 * dt)); v.x += (vx - v.x) * a; v.y += (vy - v.y) * a;
   const cut = 1.8 + 3.2 * (Math.hypot(v.x, v.y) / size), k = Math.max(Math.min(1, dt * 5), 1 / (1 + 1 / (6.283 * cut * dt))); // with few looks a second, waiting shows more than shaking
-  return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: o.z + (p.z - o.z) * k };
+  return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: (o.z || 0) + ((p.z || 0) - (o.z || 0)) * k };
 });
 const start = (points, at) => ({ points, at, speed: points.map(() => ({ x: 0, y: 0 })) });
 // Keeps each hand the same hand from look to look, and holds on for a moment when one is missed.
@@ -162,12 +164,14 @@ export class Follow {
       else if (now - t.at < hold) next.push(t);
     }
     for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: !this.onNeck(palmOf(h)) });
-    this.known = next.sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2);
+    if (next.length > 2) { const keep = new Set([...next].sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2)); this.known = next.filter((t) => keep.has(t)); }
+    else this.known = next;
     return this.known.filter((t) => t.sure).map((t) => t.points);
   }
   // Creases on a neck can look like a hand, so one that turns up there only counts once it has moved.
   onNeck(p) {
-    const f = this.last?.points; if (!f) return false; const dx = f[152].x - f[10].x, dy = f[152].y - f[10].y, l = dx * dx + dy * dy, x = p.x - f[152].x, y = p.y - f[152].y;
+    const f = this.last?.points; if (!f) return false; const dx = f[152].x - f[10].x, dy = f[152].y - f[10].y, l = dx * dx + dy * dy; if (l < 1) return false;
+    const x = p.x - f[152].x, y = p.y - f[152].y;
     const down = (x * dx + y * dy) / l, side = Math.abs(x * dy - y * dx) / l; return down > -0.15 && down < 0.9 && side < 0.5;
   }
   face(found, now) {

@@ -91,9 +91,9 @@ export class Powers {
       line(turn(4, 1.12, t), colours[1], w * 0.8 * k); line(turn(4, 1.12, -t), colours[1], w * 0.8 * k); line(turn(3, 1.5, t * 0.6), colours[2], w * 0.6 * k); line(turn(3, 1.5, t * 0.6 + 1.047), colours[2], w * 0.6 * k);
       g.lineWidth = w * 0.6 * k; g.strokeStyle = colours[0]; g.beginPath(); for (let i = 0; i < 48; i++) { const q = (i / 48) * 6.2832 - t * 0.5, r = i % 4 ? 1.58 : 1.54; g.moveTo(Math.cos(q) * r, Math.sin(q) * r); g.lineTo(Math.cos(q) * 1.62, Math.sin(q) * 1.62); } g.stroke();
     }
-    // The signs on it are notes and the years of the scene.
-    g.fillStyle = '#fff'; g.font = '600 0.2px Archivo Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const signs = ['\u266A', years, '\u266B', '\u2669', years, '\u266C'];
-    signs.forEach((s, i) => { g.save(); g.rotate((i / signs.length) * 6.2832 - t * 0.5); g.translate(0, -1.31); g.scale(side.x * -up.y - side.y * -up.x < 0 ? -1 : 1, 1); g.fillText(s, 0, 0); g.restore(); }); g.restore();
+    // The signs on it are notes and the years of the scene. Drawn at 20px scaled by 0.01 so browsers don't clamp sub-1px fonts.
+    g.fillStyle = '#fff'; g.font = '600 20px Archivo Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const signs = ['\u266A', years, '\u266B', '\u2669', years, '\u266C'], flip = side.x * -up.y - side.y * -up.x < 0 ? -1 : 1;
+    signs.forEach((s, i) => { g.save(); g.rotate((i / signs.length) * 6.2832 - t * 0.5); g.translate(0, -1.31); g.scale(flip * 0.01, 0.01); g.fillText(s, 0, 0); g.restore(); }); g.restore();
     if (Math.random() < 0.7) { const a = Math.random() * 6.283, x = Math.cos(a) * 1.62, y = Math.sin(a) * 1.62; this.flames.push({ x: c.x + side.x * x - up.x * y, y: c.y + side.y * x - up.y * y, vx: (-side.x * y - up.x * x) * 1.6, vy: (-side.y * y - up.y * x) * 1.6, r: 5 * u, life: 0.7, full: 0.7, colour: any(colours) }); }
   }
 
@@ -103,9 +103,9 @@ export class Powers {
     if (mode === 'web') {
       this.webs = this.webs.filter((w) => now - w.at < 14);
       for (const w of this.webs) {
-        const to = find(w.to), age = now - w.at, fly = Math.min(1, age / 0.16), alpha = Math.min(1, (14 - age) / 2);
+        const to = find(w.to), age = Math.max(0, now - w.at), fly = Math.min(1, age / 0.16), alpha = Math.min(1, (14 - age) / 2);
         if (w.held && w.hand.hand) { const from = w.hand.hand[0]; this.strand(g, from, mix(from, to, fly), u, Math.sin(fly * 3.14) * 20 * u, 1.15); }
-        else if (w.let && now - w.let < 0.9) { const k = (now - w.let) / 0.9, from = mix(w.last, { x: to.x, y: Math.min(H, to.y + gap(w.last, to)) }, k * k); this.strand(g, from, to, u, 60 * u * k, 1 - k * 0.4, 1 - k); }
+        else if (w.let && now - w.let < 0.9) { const k = Math.max(0, (now - w.let) / 0.9), from = mix(w.last, { x: to.x, y: Math.min(H, to.y + gap(w.last, to)) }, k * k); this.strand(g, from, to, u, 60 * u * k, 1 - k * 0.4, 1 - k); }
         if (fly >= 1) this.splat(g, to, w.size * H * 1.5, w.seed, u, Math.min(1, (age - 0.16) / 0.12), alpha);
       }
       if (hands.length === 2 && shapes.every((s) => s === 'open')) this.net(g, ...hands, u);
@@ -119,14 +119,15 @@ export class Powers {
     }
     if (mode === 'bolt') {
       const beat = Math.floor(now * 14), [c0, c1] = colours;
+      const close = hands.length === 2 && !shapes.includes('fist') && gap(palmOf(hands[0]), palmOf(hands[1])) <= Math.max(palmSize(hands[0]), palmSize(hands[1])) * 9;
       hands.forEach((h, i) => {
         const size = palmSize(h), c = palmOf(h); light(g, c.x, c.y, size * 1.8, c0, 0.4);
         if (shapes[i] === 'fist') { for (let k = 0; k < 5; k++) { const a = chance(beat + k * 9 + i) * 6.283, r = size * 1.5; glowLine(g, bolt({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r }, c, beat + k, 0.3), k % 2 ? c1 : c0, 0.7 * u); } light(g, c.x, c.y, size * (0.75 + 0.15 * Math.sin(now * 9)), c0, 0.5); }
-        else if (hands.length < 2 || gap(palmOf(hands[0]), palmOf(hands[1])) > size * 9) TIPS.forEach((t, k) => { const d = gap(h[t], h[0]) || 1, r = size * (1.4 + 2.2 * chance(beat + k * 5 + i)), a = Math.atan2(h[t].y - h[0].y, h[t].x - h[0].x) + (chance(beat + k * 3) - 0.5) * 0.9; if (d > size * 0.9) glowLine(g, bolt(h[t], { x: h[t].x + Math.cos(a) * r, y: h[t].y + Math.sin(a) * r }, beat + k * 17 + i, 0.24), k % 2 ? c1 : c0, 0.75 * u); });
+        else if (!close) TIPS.forEach((t, k) => { const d = gap(h[t], h[0]) || 1, r = size * (1.4 + 2.2 * chance(beat + k * 5 + i)), a = Math.atan2(h[t].y - h[0].y, h[t].x - h[0].x) + (chance(beat + k * 3) - 0.5) * 0.9; if (d > size * 0.9) glowLine(g, bolt(h[t], { x: h[t].x + Math.cos(a) * r, y: h[t].y + Math.sin(a) * r }, beat + k * 17 + i, 0.24), k % 2 ? c1 : c0, 0.75 * u); });
       });
-      if (hands.length === 2 && gap(palmOf(hands[0]), palmOf(hands[1])) <= palmSize(hands[0]) * 9) TIPS.forEach((t, k) => { glowLine(g, bolt(hands[0][t], hands[1][t], beat + k * 11, 0.14), k % 2 ? c1 : c0, (1 + 0.8 * pulse) * u); if (k % 2) glowLine(g, bolt(hands[0][t], hands[1][TIPS[4 - k]], beat + k * 23, 0.2), '#ffffff', 0.4 * u); });
+      if (close) TIPS.forEach((t, k) => { glowLine(g, bolt(hands[0][t], hands[1][t], beat + k * 11, 0.14), k % 2 ? c1 : c0, (1 + 0.8 * pulse) * u); if (k % 2) glowLine(g, bolt(hands[0][t], hands[1][TIPS[4 - k]], beat + k * 23, 0.2), '#ffffff', 0.4 * u); });
       this.strikes = this.strikes.filter((s) => now - s.at < 0.5);
-      for (const s of this.strikes) { const k = (now - s.at) / 0.5, seed = s.seed + Math.floor(k * 7), end = s.hand.at || s, top = { x: end.x + (chance(s.seed) - 0.5) * W * 0.4, y: -10 }; g.save(); g.globalAlpha = 1 - k; const l = bolt(top, end, seed, 0.16); glowLine(g, l, c0, 4.5 * u * s.power * (1 - k) + u); for (const i of [6, 13, 20]) glowLine(g, bolt(l[i], { x: l[i].x + (chance(seed + i) - 0.5) * W * 0.4, y: l[i].y + H * 0.22 }, seed + i, 0.22), c1, 1.2 * u); { const glow = g.createLinearGradient(0, 0, 0, H * 0.7); glow.addColorStop(0, c0); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = 0.22 * s.power * (1 - k); g.fillStyle = glow; g.fillRect(0, 0, W, H * 0.7); } g.restore(); light(g, end.x, end.y, 170 * u * (1 - k), c0, 0.7 * (1 - k)); }
+      for (const s of this.strikes) { const k = Math.max(0, (now - s.at) / 0.5), seed = s.seed + Math.floor(k * 7), end = s.hand.at || s, top = { x: end.x + (chance(s.seed) - 0.5) * W * 0.4, y: -10 }; g.save(); g.globalAlpha = 1 - k; const l = bolt(top, end, seed, 0.16); glowLine(g, l, c0, 4.5 * u * s.power * (1 - k) + u); for (const i of [6, 13, 20]) glowLine(g, bolt(l[i], { x: l[i].x + (chance(seed + i) - 0.5) * W * 0.4, y: l[i].y + H * 0.22 }, seed + i, 0.22), c1, 1.2 * u); { const glow = g.createLinearGradient(0, 0, 0, H * 0.7); glow.addColorStop(0, c0); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = 0.22 * s.power * (1 - k); g.fillStyle = glow; g.fillRect(0, 0, W, H * 0.7); } g.restore(); light(g, end.x, end.y, 170 * u * (1 - k), c0, 0.7 * (1 - k)); }
     }
     if (mode === 'magic') {
       hands.forEach((h, i) => { if (shapes[i] !== 'fist') this.circle(g, h, o); else { const c = palmOf(h); light(g, c.x, c.y, palmSize(h) * (1.2 + 0.2 * Math.sin(now * 12)), colours[0], 0.8); } });
@@ -135,7 +136,7 @@ export class Powers {
     if (mode === 'comic') {
       this.words = this.words.filter((w) => now - w.at < 1.5);
       for (const w of this.words) {
-        const p = find(w.spot), k = now - w.at, s = Math.min(1, k / 0.1) * (1 + 0.25 * Math.exp(-k * 9) * Math.sin(k * 40)), a = Math.min(1, (1.5 - k) / 0.25); g.save(); g.translate(p.x, p.y); g.rotate(w.turn); g.scale(s, s); g.globalAlpha = a;
+        const p = find(w.spot), k = Math.max(0, now - w.at), s = Math.min(1, k / 0.1) * (1 + 0.25 * Math.exp(-k * 9) * Math.sin(k * 40)), a = Math.min(1, (1.5 - k) / 0.25); g.save(); g.translate(p.x, p.y); g.rotate(w.turn); g.scale(s, s); g.globalAlpha = a;
         const n = 15, r = w.size * 2; g.beginPath(); for (let i = 0; i < n * 2; i++) { const q = (i / (n * 2)) * 6.2832, d = i % 2 ? r * 0.66 : r * (0.92 + 0.3 * chance(i + w.at)); g.lineTo(Math.cos(q) * d * 1.3, Math.sin(q) * d * 0.8); } g.closePath();
         g.fillStyle = '#12121c'; g.save(); g.translate(7 * u, 8 * u); g.fill(); g.restore(); g.fillStyle = w.colour; g.fill(); g.lineJoin = 'round'; g.strokeStyle = '#12121c'; g.lineWidth = 6 * u; g.stroke();
         g.font = `${w.size * 0.95}px "Archivo Black", Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = w.size * 0.24; g.strokeText(w.text, 0, 0, r * 2); g.fillStyle = '#fff'; g.fillText(w.text, 0, 0, r * 2); g.restore();

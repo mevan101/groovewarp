@@ -111,3 +111,55 @@ test('drawing in the air keeps up with a quick finger, also when a slow phone lo
   const e = new Effects(); for (let k = 0; k < 20; k++) e.draw([upright(300 + k * 9, 500, 80, [9, 13, 17]), upright(900 - k * 9, 500, 80, [9, 13, 17])], ['point', 'point'], { u: 1, colours: ['#fff'], time: k / 15 });
   assert.equal(e.ink.length, 2);
 });
+
+test('heart detection ignores ordinary nearby hands, pinch with folded fingers still reads as pinch, and Follow keeps z finite', () => {
+  // Two upright hands held close together (not curving inward into a heart) must not trigger hearts.
+  const nearA = upright(300, 420, 90), nearB = upright(385, 420, 90, [], -1);
+  nearA[4] = { x: 338, y: 400 }; nearB[4] = { x: 350, y: 400 };
+  nearA[8] = { x: 332, y: 335 }; nearB[8] = { x: 358, y: 335 };
+  nearA[5] = { x: 325, y: 370 }; nearB[5] = { x: 365, y: 370 };
+  assert.ok(!isHeart(nearA, nearB), 'narrow parallel hands are not a heart');
+
+  // Pinch with middle/ring/pinky folded still counts as pinch, while a fist stays a fist.
+  const pinch = upright(400, 420, 90, [9, 13, 17]);
+  pinch[8] = { x: pinch[6].x + 2, y: pinch[6].y - 12 };
+  pinch[4] = { x: pinch[8].x + 6, y: pinch[8].y + 4 };
+  assert.equal(shapeOf(pinch), 'pinch');
+  assert.equal(shapeOf(hand('fist')), 'fist');
+
+  // Follow.hands() does not turn missing z coordinates into NaN, and Hold.reset() clears state.
+  const f = new Follow();
+  const h1 = upright(300, 400, 80), h2 = upright(310, 400, 80);
+  f.hands([h1], 0);
+  const out = f.hands([h2], 0.05);
+  assert.ok(out[0].every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)));
+  const hold = new Hold(0.5);
+  assert.equal(hold.see(true, 0), false);
+  hold.reset();
+  assert.equal(hold.see(true, 0.4), false);
+  assert.equal(hold.see(true, 0.95), true);
+});
+
+test('effects clean up stale hand state, faded ink lines, and particle cap text safely', () => {
+  const e = new Effects();
+  // Sparks must not fire from a stale fist after the hand leaves and re-enters open.
+  const fist = upright(400, 400, 80, [5, 9, 13, 17]), open = upright(400, 400, 80);
+  e.sparks([fist], ['fist'], { u: 1, colours: ['#ff0000', '#00ff00'], pulse: 0, dt: 0.03, amount: 1 });
+  e.sparks([], [], { u: 1, colours: ['#ff0000', '#00ff00'], pulse: 0, dt: 0.03, amount: 1 });
+  const before = e.bits.length;
+  e.sparks([open], ['open'], { u: 1, colours: ['#ff0000', '#00ff00'], pulse: 0, dt: 0.03, amount: 1 });
+  assert.ok(e.bits.length - before < 10, 'no burst from stale fist');
+
+  // Fading ink lines out in move() must not crash subsequent draw().
+  const pt = upright(400, 400, 80, [9, 13, 17]);
+  e.draw([pt], ['point'], { u: 1, colours: ['#ff0000'], time: 0 });
+  const line = e.ink[0];
+  line.points.length = 0;
+  assert.doesNotThrow(() => e.draw([pt], ['point'], { u: 1, colours: ['#ff0000'], time: 0.1 }));
+
+  // Reaching the 1100 particle cap must not overwrite the last particle's text.
+  e.clear();
+  for (let i = 0; i < 1200; i++) e.spark(0, 0, 0, 0, '#ff0000', 1, 1, 'dot', i === 1099 ? 'keep' : null);
+  assert.equal(e.bits.length, 1100);
+  assert.equal(e.bits.at(-1).text, 'keep');
+});

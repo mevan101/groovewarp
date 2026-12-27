@@ -45,14 +45,14 @@ const FIXED = { size: 100, x: 0, y: 0, move: 'none' };
 const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, track: null, song: null, hit: null, ear: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
 const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), outline = canvas(), layer = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
 let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
-const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.35), clench = new Hold(0.6), release = new Hold(0.6);
+const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.55), clench = new Hold(0.6), release = new Hold(0.6);
 const hero = { on: false, power: 0, at: [0.5, 0.35, 0.3, 0] };
 let wide = 0, frame = null; // how far the window has opened, from 0 to 1, and its corners when the hands last held it
 const say = (el, t, bad = false) => { el.textContent = t; el.classList.toggle('bad', bad); };
 
 // ---- Choosing ----
 $('modes').replaceChildren(...MODES.map(([id, name]) => {
-  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; door.set(false, 0); wide = 0; hero.on = false; fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
+  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; door.set(false, 0); wide = 0; frame = null; hero.on = false; clench.reset(); release.reset(); heart.reset(); fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
   l.className = ''; l.prepend(c); drawMode(c, id); return l;
 }));
 // A small picture of each effect, made with the effect itself and a drawn pair of hands.
@@ -159,38 +159,69 @@ function hint(text) {
 }
 
 // ---- Starting ----
+let videoUrl = null, starting = 0;
 async function begin(open) {
-  const buttons = $('gate').querySelectorAll('button, input'); buttons.forEach((b) => { b.disabled = true; });
+  const run = ++starting, buttons = [...$('gate').querySelectorAll('button, input'), $('flip')]; buttons.forEach((b) => { b.disabled = true; });
   try {
     await open();
+    if (run !== starting) return;
     say($('gateNote'), 'Getting the hand and face tracker. The first time is up to 50 MB, so Wi-Fi is best.');
     await video.play();
-    const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.round((n * k) / 2) * 2);
+    if (!video.videoWidth || !video.videoHeight) await new Promise((ok) => video.addEventListener('loadedmetadata', ok, { once: true }));
+    if (run !== starting) return;
+    const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
     for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
+    found = { hands: [], face: null, mask: null }; shapes = [];
     stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; await loadPlace(); poster(); dressUp();
     newRoom(); track ||= await startTracker(); fx.net = track.mesh; overButtons();
+    if (run !== starting) return;
     if (!room.asked) { room.asked = true; startRoom().then((f) => { room.find = f; }); } // the page doesn't wait for this one
     $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; hint();
     if (!looping) { looping = true; watch(); requestAnimationFrame(show); }
   } catch (e) {
+    if (run !== starting) return;
     const why = { NotAllowedError: 'The camera is blocked. Allow it for this site in your browser settings, then try again.', NotFoundError: 'No camera found. You can use a video instead.', NotReadableError: 'Another app is using the camera. Close it and try again.' }[e.name];
     $('gate').hidden = false; say($('gateNote'), why || e.message || "Couldn't start. Try again.", true);
-  } finally { buttons.forEach((b) => { b.disabled = false; }); }
+  } finally { if (run === starting) buttons.forEach((b) => { b.disabled = false; }); }
 }
-const useCamera = () => begin(async () => {
+const useCamera = (want = facing) => begin(async () => {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera here. Open the page in Chrome or Safari.");
-  video.srcObject?.getTracks().forEach((t) => t.stop());
-  video.srcObject = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
-  mirrored = facing === 'user';
+  const old = video.srcObject;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: want, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+  } catch (e) {
+    if (old && want !== facing) { stream = null; throw e; }
+    if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+    else throw e;
+  }
+  old?.getTracks().forEach((t) => t.stop());
+  if (videoUrl) { URL.revokeObjectURL(videoUrl); videoUrl = null; }
+  video.removeAttribute('src');
+  video.srcObject = stream;
+  facing = want; mirrored = facing === 'user';
   // Phones that can will keep the picture in focus.
-  const lens = video.srcObject.getVideoTracks()[0]; if (lens.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  const lens = stream.getVideoTracks()[0];
+  if (lens?.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  lens?.addEventListener('ended', () => { if (video.srcObject === stream) { $('gate').hidden = false; say($('gateNote'), 'The camera stopped. Tap Use camera to start it again.', true); } }, { once: true });
 });
-$('camera').onclick = useCamera;
-$('flip').onclick = () => { if (recorder) return; facing = facing === 'user' ? 'environment' : 'user'; useCamera(); };
-$('file').onchange = (e) => e.target.files[0] && begin(async () => {
-  video.srcObject = null; video.src = URL.createObjectURL(e.target.files[0]); mirrored = false;
-  await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(new Error("This browser can't play that video. Try another one.")); });
-});
+$('camera').onclick = () => useCamera(facing);
+$('flip').onclick = () => { if (recorder) return; useCamera(facing === 'user' ? 'environment' : 'user'); };
+$('file').onchange = (e) => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (file) begin(async () => {
+    video.srcObject?.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = URL.createObjectURL(file);
+    video.src = videoUrl; mirrored = false;
+    await new Promise((ok, no) => {
+      const done = () => { video.removeEventListener('loadeddata', done); video.removeEventListener('error', fail); ok(); };
+      const fail = () => { video.removeEventListener('loadeddata', done); video.removeEventListener('error', fail); no(new Error("This browser can't play that video. Try another one.")); };
+      video.addEventListener('loadeddata', done); video.addEventListener('error', fail);
+    });
+  });
+};
 
 // ---- The visitor's own room ----
 const room = { find: null, busy: false, last: -9e9, took: 0, run: 0, at: STILL, motion: new Motion(), anchor: new Anchor() }, tiny = canvas(), look = canvas();
@@ -238,7 +269,7 @@ function trace({ mask, hands, face }) {
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 async function watch() {
   for (;;) {
-    if (document.hidden || video.readyState < 2) { await new Promise((r) => setTimeout(r, 120)); continue; }
+    if (document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) { await new Promise((r) => setTimeout(r, 120)); continue; }
     film(cam);
     try { found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
     shapes = found.hands.map(shapeOf); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
@@ -273,8 +304,9 @@ function act(now) {
     if (clench.see(all('fist') && (n === 2 || !hero.on), now) && !hero.on) { hero.on = true; overButtons(); }
     if (release.see(all('open') && n === 2, now) && hero.on) { hero.on = false; overButtons(); }
   }
-  // Two hands making a heart send hearts up, whatever else is on.
-  if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
+  // Two hands making a heart send hearts up, unless turned off in Hands settings.
+  if (state.fx.hearts === 'off') heart.reset();
+  else if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
   powers.see(state.mode, found.hands, shapes, { u: Math.min(view.width, view.height) / 540, now, W: view.width, H: view.height, colours: hues(now), stick });
 }
 // Through the window, or back. The hands, a tap on the picture and the button all do the same.
@@ -286,7 +318,7 @@ function step() {
 }
 function hearts() {
   const p = middle(...found.hands.flatMap((h) => [h[4], h[8]])), u = Math.min(view.width, view.height) / 540;
-  for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, v = (60 + Math.random() * 260) * u; fx.spark(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v - 130 * u, ['#ff4f6d', '#ff8fb0', '#ffffff', '#ff2e63'][k % 4], 1.6 + Math.random(), 1 + Math.random() * 1.6, 'heart'); fx.bits.at(-1).text = '\u2665\uFE0E'; }
+  for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, v = (60 + Math.random() * 260) * u; fx.spark(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v - 130 * u, ['#ff4f6d', '#ff8fb0', '#ffffff', '#ff2e63'][k % 4], 1.6 + Math.random(), 1 + Math.random() * 1.6, 'heart', '\u2665\uFE0E'); }
 }
 // What is thrown at the room stays on the same spot of it when the camera moves.
 const stick = (p) => go(room.motion.at, [p.x / view.height - view.width / view.height / 2, p.y / view.height - 0.5]);
@@ -453,12 +485,13 @@ function toggleRecord() {
   const type = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), stream = view.captureStream(30);
   audio(); if (player || state.mode === 'touch') out.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   const parts = [], began = performance.now();
-  const r = recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 9e6 });
+  const r = recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 });
   const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`; if (s >= 60) r.stop(); }, 250);
   r.ondataavailable = (e) => e.data.size && parts.push(e.data);
   r.onstop = () => {
     clearInterval(tick); recorder = null; $('clock').hidden = true; $('record').textContent = 'Record'; $('record').classList.remove('on');
-    const ext = type.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: type.split(';')[0] });
+    stream.getVideoTracks().forEach((t) => t.stop());
+    const mime = type || r.mimeType || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
     if ($('take').src) URL.revokeObjectURL($('take').src);
     $('take').src = $('save').href = URL.createObjectURL(file); $('save').download = file.name; $('done').showModal(); $('take').play().catch(() => {});
     const t = state.track; $('credit').hidden = !t; if (t) $('credit').textContent = `Music: ${t.title} by ${t.by}, ${LICENCES[t.licence]}.${t.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}`;

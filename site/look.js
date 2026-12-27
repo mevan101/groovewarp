@@ -37,7 +37,7 @@ export async function openEyes() {
     delegate,
     // This one follows hands from picture to picture, which holds on to fists, quick hands and hands far away much better than finding them anew each time.
     // It has to be fairly sure, or necks and arms are taken for hands.
-    hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.7, minTrackingConfidence: 0.5 }),
+    hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.55, minTrackingConfidence: 0.5 }),
     face: await make(FaceLandmarker, 'face_landmarker.task', delegate, { runningMode: 'IMAGE', numFaces: 1, minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.45 }),
     people: await make(ImageSegmenter, 'selfie_multiclass_256x256.tflite', delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: true }),
   });
@@ -77,10 +77,13 @@ export async function openEyes() {
     if (keep > 0.3 && held.w === m.w && held.h === m.h) for (let i = 0; i < m.data.length; i++) if (held.data[i] > 120 && m.data[i] > 14 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
     held = { at: now, w: m.w, h: m.h, data: m.data.slice() }; return m;
   };
-  // Where to look closer next time: around everyone, with room for arms. Null when they fill most of the picture.
-  const around = ({ w, h, data }, W, H) => {
+  // Where to look closer next time: around everyone and any tracked hands, with room for arms. Null when they fill most of the picture.
+  const around = ({ w, h, data }, W, H, tracked = []) => {
     let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0; for (let i = 0; i < data.length; i++) if (data[i] > 127) { const x = i % w, y = (i - x) / w; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    if (n < w * h * 0.002) return null; const tall = y1 - y0 + 1, wide = x1 - x0 + 1, px = Math.max(tall * 0.3, wide * 0.25), py = tall * 0.14, b = [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(w, x1 + px), Math.min(h, y1 + py)], k = W / w;
+    if (n < w * h * 0.002) return null;
+    const kx = w / W, ky = h / H;
+    for (const hand of tracked) for (const p of hand) { const x = p.x * kx, y = p.y * ky; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const tall = y1 - y0 + 1, wide = x1 - x0 + 1, px = Math.max(tall * 0.3, wide * 0.25), py = tall * 0.14, b = [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(w, x1 + px), Math.min(h, y1 + py)], k = W / w;
     return ((b[2] - b[0]) * (b[3] - b[1])) / (w * h) < 0.62 ? [b[0] * k, b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k] : null;
   };
   // The small person finder doesn't say what is skin, so that is judged by the colour of the person's own cheeks.
@@ -118,19 +121,23 @@ export async function openEyes() {
     // Someone further away is looked at closer. The part that is looked at stays put for as long as it fits, because moving it loses the hands for a moment.
     frame = steadyFrame(frame, zone, W, H); let part = seen;
     if (frame) { const [w, h] = fit({ width: frame[2], height: frame[3] }, 640); if (small.e.width !== w || small.e.height !== h) { small.e.width = w; small.e.height = h; } small.e.getContext('2d').drawImage(seen, ...frame, 0, 0, w, h); part = small.e; }
-    const hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...(frame || [0, 0, W, H]))).filter((h) => isHand(h, W, H));
-    if (wantFace && (!slow || wantFace === 'always' || looks % 2 === 1 || !faces.length)) {
+    let hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...(frame || [0, 0, W, H]))).filter((h) => isHand(h, W, H));
+    // If a cropped view missed hands that stretched outside the body box, check the whole picture.
+    if (frame && !hands.length && looks % 3 === 0) { hands = eyes.hands.detectForVideo(seen, tick()).landmarks.map((l) => inPixels(l, 0, 0, W, H)).filter((h) => isHand(h, W, H)); if (hands.length) frame = null; }
+    if (!wantFace) faces = [];
+    else if (!slow || wantFace === 'always' || looks % 2 === 1 || !faces.length) {
       const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
       faces = see(seen, 0, 0, W, H);
       // Small faces are found by looking closer.
-      if (!faces.length) for (const [x, y, s] of faceSpots(mask, lastFace, [W, H])) { closer(seen, x, y, s); faces = see(small.b, x, y, s, s); if (faces.length) break; }
+      if (!faces.length) for (const [x, y, s] of faceSpots(mask, lastFace, [W, H])) { if (s < 16) continue; closer(seen, x, y, s); faces = see(small.b, x, y, s, s); if (faces.length) break; }
       lastFace = faces[0] || lastFace;
     }
     const now = performance.now(), took = now - began; if (++looks > 3) cost = cost ? cost * 0.85 + took * 0.15 : took;
     const face = follow.face(faces[0] || null, now / 1000), k = mask.w / W, edges = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
     const data = onlyPeople(mask, edges), worn = new Uint8ClampedArray(data.length); for (let i = 0; i < worn.length; i++) { const k = mask.kind[i]; worn[i] = k === 1 || k === 2 || k === 3 ? 0 : data[i]; } // clothes: whatever of them isn't hair, skin or face
-    const outline = { w: mask.w, h: mask.h, data, worn }; zone = around(outline, W, H);
-    return { hands: follow.hands(hands, now / 1000), face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
+    const trackedHands = follow.hands(hands, now / 1000);
+    const outline = { w: mask.w, h: mask.h, data, worn }; zone = around(outline, W, H, trackedHands);
+    return { hands: trackedHands, face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
   }
 
   // Graphics hardware is usually far quicker, but not everywhere, so both are timed and the better one stays.
@@ -154,7 +161,7 @@ export async function openEyes() {
     try { return look(picture, wantFace); } catch (e) {
       if (eyes.delegate !== 'GPU') throw e;
       console.warn(e); shut(eyes);
-      eyes = await all('CPU'); time(); await lighten(); mask = null; faces = []; lastFace = null; cost = 0; looks = 0;
+      eyes = await all('CPU'); time(); await lighten(); mask = null; faces = []; lastFace = null; zone = null; held = null; frame = null; cost = 0; looks = 0;
       return look(picture, wantFace);
     }
   };
