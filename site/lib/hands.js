@@ -126,13 +126,18 @@ export class WorldView {
   }
   see(hands, W, H, now) {
     if (hands.length < 2) { if (this.last != null && now - this.last > 0.3) this.grab = null; return this.value(); }
-    const [a, b] = [...hands].sort((p, q) => palmOf(p).x - palmOf(q).x), pa = palmOf(a), pb = palmOf(b);
-    const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+    let pa = palmOf(hands[0]), pb = palmOf(hands[1]);
     if (!this.grab || this.last == null || now - this.last > 0.3) {
-      this.grab = { center, span, angle, x: this.x, y: this.y, zoom: this.zoom, turn: this.turn };
+      if (pa.x > pb.x) [pa, pb] = [pb, pa];
+      const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+      this.grab = { center, span, angle, x: this.x, y: this.y, zoom: this.zoom, turn: this.turn, pa, pb };
       this.last = now; return this.value();
     }
-    const dt = Math.max(0.001, now - this.last), g = this.grab, wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
+    const g = this.grab;
+    if (far(pa, g.pb) + far(pb, g.pa) < far(pa, g.pa) + far(pb, g.pb)) [pa, pb] = [pb, pa];
+    g.pa = pa; g.pb = pb;
+    const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+    const dt = Math.max(0.001, now - this.last), wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
     const zoom = Math.max(0.65, Math.min(3.5, (g.zoom * span) / g.span)), turn = Math.max(-0.75, Math.min(0.75, g.turn + wrap(angle - g.angle)));
     const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (center.x - g.center.x) / W / zoom)), ty = Math.max(-room, Math.min(room, g.y - (center.y - g.center.y) / H / zoom));
     const calm = 1 - Math.exp(-dt * 14);

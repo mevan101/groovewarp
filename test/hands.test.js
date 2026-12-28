@@ -230,6 +230,14 @@ test('WorldView pans, zooms, tilts with two hands, survives swaps, and resets cl
   // Pointer nudge zooms and pans within clamped bounds.
   const nudged = w.nudge(0.2, -0.1, 1.5, 0.1);
   assert.ok(nudged[2] <= 3.5 && nudged[2] > zoom);
+  // Rotating palms past vertical should stay on the positive tilt limit rather than reversing.
+  const cross = new WorldView();
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * 1.9; // 0 to ~109 degrees (crosses vertical at ~90 degrees)
+    const r = 200;
+    cross.see([handAt(640 - Math.cos(a) * r, 360 - Math.sin(a) * r), handAt(640 + Math.cos(a) * r, 360 + Math.sin(a) * r)], 1280, 720, 2 + i * 0.05);
+  }
+  assert.ok(cross.value()[3] > 0.5, 'crossing vertical should not flip tilt sign');
   // Reset restores neutral view.
   w.reset();
   assert.deepEqual(w.value(), [0, 0, 1, 0]);
