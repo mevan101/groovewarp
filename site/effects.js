@@ -253,7 +253,7 @@ export class Effects {
   features(g, face, colour, width, alpha) {
     if (!this.net) return;
     const s = Math.hypot(face[234].x - face[454].x, face[234].y - face[454].y) / 300; g.save(); g.globalAlpha = alpha; g.strokeStyle = colour; g.lineWidth = width * 1.8 * s; g.lineCap = 'round'; g.beginPath();
-    for (const n of ['LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS']) for (const [a, b] of this.net[n]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); g.restore();
+    for (const n of ['LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS']) for (const [a, b] of this.net[n]) if (face[a] && face[b]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); g.restore();
   }
   // Lips, eyes and brows as neon tubes, with stripes on the cheeks.
   neon(g, face, { colours, pulse, facePower: k }) {

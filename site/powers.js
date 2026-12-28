@@ -178,8 +178,9 @@ export class Powers {
       for (const s of this.strikes) { const k = Math.max(0, (now - s.at) / 0.5), seed = s.seed + Math.floor(k * 7), end = s.hand.at || s, top = { x: end.x + (chance(s.seed) - 0.5) * W * 0.4, y: -10 }; g.save(); g.globalAlpha = 1 - k; const l = bolt(top, end, seed, 0.16); glowLine(g, l, c0, 4.5 * u * s.power * (1 - k) + u); for (const i of [6, 13, 20]) glowLine(g, bolt(l[i], { x: l[i].x + (chance(seed + i) - 0.5) * W * 0.4, y: l[i].y + H * 0.22 }, seed + i, 0.22), c1, 1.2 * u); { const glow = g.createLinearGradient(0, 0, 0, H * 0.7); glow.addColorStop(0, c0); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = 0.22 * s.power * (1 - k); g.fillStyle = glow; g.fillRect(0, 0, W, H * 0.7); } g.restore(); light(g, end.x, end.y, 190 * u * (1 - k), c0, 0.8 * (1 - k)); }
     }
     if (mode === 'magic') {
+      const mine = this.mine(hands);
       hands.forEach((h, i) => {
-        const c = palmOf(h), size = palmSize(h), sp = this.mine(hands)[i]?.speed || { x: 0, y: 0 }; this.lights.push({ x: c.x, y: c.y, r: size * 6, colour: colours[0], power: 0.4 + 0.3 * pulse });
+        const c = palmOf(h), size = palmSize(h), sp = mine[i]?.speed || { x: 0, y: 0 }; this.lights.push({ x: c.x, y: c.y, r: size * 6, colour: colours[0], power: 0.4 + 0.3 * pulse });
         // Mist in the colours of the circle streams off its rim.
         if (flow) for (let k = 0; k < 5; k++) { const a = now * 2.1 + k * 1.2566, x = c.x + Math.cos(a) * size * 1.55, y = c.y + Math.sin(a) * size * 1.55, m = mixOf(colours[k % colours.length]).map((v) => v * dt * 5 * amount); flow.add(x, y, size * 0.26, -Math.sin(a) * size * 1.5 + sp.x * dt * 5, Math.cos(a) * size * 1.5 + sp.y * dt * 5, m); }
       });

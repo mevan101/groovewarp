@@ -3,7 +3,7 @@ import { SCENES } from './lib/eras.js';
 import { TRACKS, LICENCES, trackUrl } from './lib/music.js';
 import { PRESETS, rgb, tidy, usePreset } from './lib/settings.js';
 import { findBeats, RATE } from './lib/beats.js';
-import { Doorway, Hold, Signs, handShape, isHeart, middle, palmSize, windowOf } from './lib/hands.js';
+import { Hold, Signs, WorldView, handShape, isHeart, middle, palmSize, windowOf } from './lib/hands.js';
 import { Anchor, LINES, Motion, STILL, between, edges, go, undo } from './lib/room.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 import { ITEMS, PLAIN, outfit, tidyWear } from './lib/wardrobe.js';
@@ -25,12 +25,12 @@ import { hitPicker } from './hit-picker.js';
 const $ = (id) => document.getElementById(id);
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 const MODES = [
-  ['window', 'Time window', 'Make a frame with both hands: thumbs and first fingers. Pull it wide to step through, or tap the picture.', 2],
+  ['window', 'Time world', 'The background changes to another time. Use two hands to pan, spread to zoom, and turn to tilt.', 0],
   ['web', 'Web shooter', 'Point your first and little finger, with the middle two folded, and a web shoots out. Open both hands for a net.', 1],
   ['fire', 'Fire hands', 'Make a fist to gather fire. Open your hand to throw it.', 1],
   ['bolt', 'Lightning', 'Spread your fingers. Make a fist to charge up, then open it to call the lightning down.', 1],
   ['magic', 'Music magic', 'Hold up an open hand. Make a fist and open it to send out a wave.', 1],
-  ['hero', 'Transform', 'Clench both fists to change. Open both hands to change back.', 1],
+  ['hero', 'Transform', 'Clench a fist to change. Open a hand to change back.', 1],
   ['comic', 'Comic hero', 'Punch, or open a fist quickly.', 1],
   ['ball', 'Energy ball', 'Hold both hands up and pull them apart.', 1],
   ['strings', 'Light strings', 'Show both hands with your fingers spread, then pull them apart.', 2],
@@ -48,14 +48,14 @@ const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = can
 let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
 let tracePic = null;
 const signs = new Signs();
-const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.55), clench = new Hold(0.38), release = new Hold(0.38), wipe = new Hold(0.35);
+const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), world = new WorldView(), powers = new Powers(), heart = new Hold(0.55), clench = new Hold(0.28), release = new Hold(0.28), wipe = new Hold(0.35);
 const hero = { on: false, power: 0, at: [0.5, 0.35, 0.3, 0] };
-let wide = 0, frame = null; // how far the window has opened, from 0 to 1, and its corners when the hands last held it
+let frame = null;
 const say = (el, t, bad = false) => { el.textContent = t; el.classList.toggle('bad', bad); };
 
 // ---- Choosing ----
 $('modes').replaceChildren(...MODES.map(([id, name]) => {
-  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; door.set(false, 0); wide = 0; frame = null; hero.on = false; clench.reset(); release.reset(); heart.reset(); wipe.reset(); fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
+  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; world.reset(); frame = null; hero.on = false; clench.reset(); release.reset(); heart.reset(); wipe.reset(); fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
   l.className = ''; l.prepend(c); drawMode(c, id); return l;
 }));
 // A small picture of each effect, made with the effect itself and a drawn pair of hands.
@@ -101,6 +101,7 @@ async function loadPlace() {
 }
 // Before the camera starts, the page shows the place you would step into.
 const poster = () => { if (state.set) pen.drawImage(state.set.draw(view.width, view.height, 0), 0, 0); };
+let hits = null;
 function setScene(scene, announce = true, hit = null) {
   state.hit = hit;
   state.scene = scene; $('era').value = scene.id;
@@ -108,6 +109,7 @@ function setScene(scene, announce = true, hit = null) {
   ['--bg', '--panel', '--lamp'].forEach((n, i) => root.setProperty(n, c[i]));
   $('places').querySelector('label').style.backgroundImage = `url(${thumbUrl(placeFor(scene))})`;
   dressUp(); loadTitle(scene, scene.decade).then(() => { if (announce && state.scene === scene) state.title = { at: performance.now() / 1000, canvas: null }; });
+  if (!hit && hits) hits.turn(scene.decade + 5);
   loadPlace();
 }
 $('era').onchange = () => setScene(SCENES.find((s) => s.id === $('era').value));
@@ -177,6 +179,16 @@ const getTracker = () => (getting ||= startTracker((k) => { loaded = k; hint(); 
   ensureRoom(); t.grow(); return t;
 }).catch((e) => { getting = null; throw e; }));
 if (!navigator.connection?.saveData && navigator.connection?.type !== 'cellular') setTimeout(() => getTracker().catch(() => {}), 200);
+function syncSize() {
+  if (recorder || !video.videoWidth || !video.videoHeight) return false;
+  const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
+  if (cam.width === size[0] && cam.height === size[1] && stage?.canvas.width === size[0] && stage?.canvas.height === size[1]) return false;
+  for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
+  stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {};
+  found = { hands: [], face: null, mask: null }; shapes = []; fresh = seenAt = 0;
+  return true;
+}
+video.addEventListener('resize', () => { if (looping && syncSize()) newRoom(); });
 async function begin(open) {
   const run = ++starting, buttons = [...$('gate').querySelectorAll('button, input'), $('flip')]; buttons.forEach((b) => { b.disabled = true; });
   try {
@@ -185,10 +197,8 @@ async function begin(open) {
     await video.play();
     if (!video.videoWidth || !video.videoHeight) await new Promise((ok) => video.addEventListener('loadedmetadata', ok, { once: true }));
     if (run !== starting) return;
-    const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
-    for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
     found = { hands: [], face: null, mask: null }; shapes = [];
-    stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {};
+    syncSize();
     loadPlace(); dressUp(); newRoom(); fresh = seenAt = 0; say($('gateNote'), '');
     // The camera shows right away. The hands join as soon as their tracker is there.
     getTracker().catch((e) => { trouble = e.message; hint(); });
@@ -215,9 +225,18 @@ const useCamera = (want = facing) => begin(async () => {
   video.removeAttribute('src');
   video.srcObject = stream;
   facing = next; mirrored = facing === 'user';
-  // Phones that can will keep the picture in focus.
+  // Phones and webcams that support it keep focus, exposure and white balance steady.
   const lens = stream.getVideoTracks()[0];
-  if (lens?.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  const caps = lens?.getCapabilities?.();
+  if (caps) {
+    const adv = {};
+    if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
+    if (caps.exposureMode?.includes('continuous')) adv.exposureMode = 'continuous';
+    if (caps.whiteBalanceMode?.includes('continuous')) adv.whiteBalanceMode = 'continuous';
+    if (Object.keys(adv).length) lens.applyConstraints({ advanced: [adv] }).catch(() => {});
+  }
+  lens?.addEventListener('mute', () => { if (video.srcObject === stream) hint('Camera paused — waiting for video…'); });
+  lens?.addEventListener('unmute', () => { if (video.srcObject === stream) hint(); });
   lens?.addEventListener('ended', () => { if (video.srcObject === stream) { $('gate').hidden = false; say($('gateNote'), 'The camera stopped. Tap Use camera to start it again.', true); } }, { once: true });
 });
 $('camera').onclick = () => useCamera(facing);
@@ -271,7 +290,13 @@ function roomNow(dt, now) {
 
 // ---- Watching: as often as the device can, separately from drawing ----
 let looping = false, alone = false, metAt = 0;
-const film = (c) => { const g = c.getContext('2d'); g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0); g.drawImage(video, 0, 0, c.width, c.height); g.setTransform(1, 0, 0, 1, 0, 0); };
+const film = (c) => {
+  const g = c.getContext('2d'), vw = video.videoWidth || c.width, vh = video.videoHeight || c.height;
+  const k = Math.min(vw / c.width, vh / c.height), sw = c.width * k, sh = c.height * k;
+  g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0);
+  g.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+};
 // The outline of everyone, with every tracked hand and face added, so the background can never cover those.
 function trace({ mask, hands, face }) {
   if (outline.width !== mask.w || outline.height !== mask.h) { outline.width = mask.w; outline.height = mask.h; tracePic = null; }
@@ -285,15 +310,35 @@ function trace({ mask, hands, face }) {
 }
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 async function watch() {
-  let videoTime = -1;
+  let lastFrame = -1, lastTime = -1, misses = 0;
+  const waitFrame = () => new Promise((ok) => {
+    if (!video.requestVideoFrameCallback) { requestAnimationFrame(() => ok(-1)); return; }
+    let settled = false;
+    const t = setTimeout(() => { if (!settled) { settled = true; ok(-1); } }, 150);
+    video.requestVideoFrameCallback((_, meta) => { if (!settled) { settled = true; clearTimeout(t); ok(meta?.presentedFrames ?? -1); } });
+  });
   for (;;) {
     if (!track || document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) { await new Promise((r) => setTimeout(r, 120)); continue; }
-    // MediaPipe's video tasks are synchronous and keep temporal state. Looking at the
-    // same camera frame twice only burns CPU and makes the page less responsive.
-    if (video.currentTime === videoTime) { await new Promise((r) => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => r()) : requestAnimationFrame(r)); continue; }
-    videoTime = video.currentTime;
+    if (syncSize()) newRoom();
+    // Wait for a newly presented video frame without stalling live MediaStreams whose currentTime can freeze.
+    if (video.requestVideoFrameCallback) {
+      const fno = await waitFrame();
+      if (!video.srcObject && ((fno >= 0 && fno === lastFrame) || video.currentTime === lastTime)) continue;
+      if (fno >= 0) lastFrame = fno;
+    } else if (!video.srcObject && video.currentTime === lastTime) {
+      await new Promise((r) => requestAnimationFrame(r));
+      continue;
+    }
+    lastTime = video.currentTime;
     film(cam);
-    try { found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
+    try {
+      found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName());
+      misses = 0;
+    } catch (e) {
+      console.warn(e);
+      if (++misses >= 2) { misses = 0; track?.close?.(); track = null; getting = null; getTracker().catch((err) => { trouble = err.message; hint(); }); }
+      await new Promise((r) => setTimeout(r, 300)); continue;
+    }
     shapes = signs.see(found.hands, performance.now() / 1000); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
     seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); putOn(seen); seenAt = fresh;
@@ -318,24 +363,21 @@ function check() {
 }
 setInterval(check, 700); $('checking').addEventListener('toggle', check);
 function act(now) {
-  if (peace.see(shapes.includes('peace') && state.mode !== 'draw', now)) nextDecade();
-  if (thumb.see(shapes.includes('thumb'), now) && !$('record').disabled) toggleRecord();
-  if (state.mode === 'window' && door.see(found.hands, view.width, view.height, now)) stepped(now);
-  const n = found.hands.length, all = (s) => n > 0 && shapes.every((x) => x === s);
+  const n = found.hands.length, steering = state.mode === 'window' && n === 2;
+  if (!steering && peace.see(shapes.includes('peace') && state.mode !== 'draw', now)) nextDecade();
+  if (!steering && thumb.see(shapes.includes('thumb'), now) && !$('record').disabled && !$('done').open) toggleRecord();
   if (state.mode === 'hero') {
-    if (clench.see(all('fist') && (n === 2 || !hero.on), now) && !hero.on) { hero.on = true; seenAt = 0; overButtons(); }
-    if (release.see(all('open') && (n === 2 || n === 1), now) && hero.on) { hero.on = false; seenAt = 0; overButtons(); }
+    if (clench.see(shapes.includes('fist'), now) && !hero.on) { hero.on = true; seenAt = 0; overButtons(); }
+    if (release.see(shapes.includes('open') && !shapes.includes('fist'), now) && hero.on) { hero.on = false; seenAt = 0; overButtons(); }
   }
-  // Two hands making a heart send hearts up, unless turned off in Hands settings.
-  if (state.fx.hearts === 'off') heart.reset();
+  // Two hands making a heart send hearts up, unless turned off in Hands settings or steering Time world.
+  if (state.fx.hearts === 'off' || steering) heart.reset();
   else if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
   powers.see(state.mode, found.hands, shapes, { u: Math.min(view.width, view.height) / 540, now, W: view.width, H: view.height, colours: hues(now), stick });
 }
-// Through the window, or back. The hands, a tap on the picture and the button all do the same.
-function stepped(now) { if (door.open) state.title = { at: now }; overButtons(); }
 function step() {
-  if (!track || !looping) return; const now = performance.now() / 1000;
-  if (state.mode === 'window') { door.set(!door.open, now); stepped(now); }
+  if (!track || !looping) return;
+  if (state.mode === 'window') { world.reset(); frame = null; }
   if (state.mode === 'hero') { hero.on = !hero.on; seenAt = 0; overButtons(); }
 }
 function hearts() {
@@ -349,12 +391,18 @@ const findSpot = (w) => { const [x, y] = go(undo(room.motion.at), w); return { x
 const KINDS = { rock: 1, ice: 2, gold: 3, light: 4, stars: 5, suit: 6 }, SUITS = { neon: 4, warehouse: 4, parking: 4, arena: 4, studio: 2, bedroom: 5, rooftop: 5, garden: 5, festival: 5, beach: 5, ballroom: 3, theatre: 3, concerthall: 3, palace: 3, disco: 3, church: 3 };
 function heroNow(dt) {
   hero.power = Math.min(1, Math.max(0, hero.power + (hero.on ? dt : -dt) / 1.1)); const f = found.face, W = view.width, H = view.height;
-  if (f) { const at = [f[1].x / W, f[1].y / H, Math.hypot(f[10].x - f[152].x, f[10].y - f[152].y) / H, Math.atan2(f[454].y - f[234].y, f[454].x - f[234].x)]; if (Math.abs(at[3]) > 1.6) at[3] -= Math.sign(at[3]) * Math.PI; hero.at = at; }
+  if (f) { const at = [f[1].x / W, f[1].y / H, Math.max(0.18, Math.hypot(f[10].x - f[152].x, f[10].y - f[152].y) / H), Math.atan2(f[454].y - f[234].y, f[454].x - f[234].x)]; if (Math.abs(at[3]) > 1.6) at[3] -= Math.sign(at[3]) * Math.PI; hero.at = at; }
   hero.kind = KINDS[state.fx.hero] || SUITS[placeName()] || 1; return state.mode === 'hero' && hero.power > 0 ? { power: hero.power, at: hero.at, kind: hero.kind } : null;
 }
 function overButtons() {
-  $('step').hidden = !['window', 'hero'].includes(state.mode) || !track || !looping; $('step').textContent = state.mode === 'hero' ? (hero.on ? 'Change back' : 'Transform') : door.open ? 'Back to today' : 'Step through'; $('full').hidden = !looping; }
-$('step').onclick = view.onclick = step;
+  $('step').hidden = !['window', 'hero'].includes(state.mode) || !track || !looping; $('step').textContent = state.mode === 'hero' ? (hero.on ? 'Change back' : 'Transform') : 'Reset view'; $('full').hidden = !looping; }
+$('step').onclick = step;
+view.onclick = () => { if (state.mode === 'hero') step(); };
+let drag = null;
+view.addEventListener('pointerdown', (e) => { if (state.mode !== 'window' || !looping) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; view.setPointerCapture?.(e.pointerId); });
+view.addEventListener('pointermove', (e) => { if (!drag || drag.id !== e.pointerId) return; const r = view.getBoundingClientRect(); if (r.width && r.height) world.nudge((e.clientX - drag.x) / r.width, (e.clientY - drag.y) / r.height); drag.x = e.clientX; drag.y = e.clientY; });
+for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, (e) => { if (drag?.id === e.pointerId) drag = null; });
+view.addEventListener('wheel', (e) => { if (state.mode !== 'window' || !looping) return; e.preventDefault(); world.nudge(0, 0, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 // The picture on the whole screen. iPhones can't do that for a page, so there it fills the browser window.
 function fill(on) {
   document.body.classList.toggle('full', on); $('full').textContent = on ? 'Smaller' : 'Full screen'; wake();
@@ -395,11 +443,8 @@ function show(ms) {
   if (document.hidden || ms < next) return;
   if (!fresh) { if (video.readyState > 1) { film(view); } return; } // until the tracker has had its first look
   const f = state.fx, now = ms / 1000, dt = Math.min(0.1, now - before); before = now;
-  if (state.mode === 'window') wide = Math.min(1, Math.max(0, wide + (door.open ? dt : -dt) / 0.55));
-  if (!door.open && !wide && found.hands.length < 2) frame = null;
   const W = view.width, H = view.height, u = Math.min(W, H) / 540, { beat, pulse } = musicNow(now), colours = hues(now), o = { u, dt, pulse, time: now, colours, amount: f.amount / 100, facePower: f.facePower / 100, mouth: f.mouth, fade: { slow: 10, fast: 2 }[f.fade] };
-  // While the visitor picks clothes, a place or a look, the whole picture shows them, not only the window.
-  const picking = ['clothes', 'place', 'look'].includes(state.tab) && found.hands.length < 2 && !recorder, today = state.mode === 'window' && wide < 1 && !picking, used = today ? { ...f, beat: 'none', frame: 'none' } : player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
+  const used = player ? f : { ...f, beat: 'none' }; // the picture only jumps to music that is playing
   fx.set({ thickness: f.thick / 100, glowing: f.glow / 100 });
   if (state.set) stage.place(`${state.set.key}|${W}x${H}`, (b) => state.set.draw(W, H, b));
   if (used.frame !== 'none') stage.still('border', `${f.frame}${W}${H}${state.scene.decade}`, () => drawFrame(W, H, f.frame, state.scene.decade));
@@ -409,32 +454,29 @@ function show(ms) {
   const lost = alone && performance.now() - metAt > 700 && f.way !== 'mine', cut = found.mask && state.set && placeName() && !lost ? 1 : 0;
   // On a slow device that one is shown too, or everything drawn on a face or hand would trail behind it.
   // So it is with new clothes, which have to lie exactly on the old ones.
-  const late = found.took > 90 || !!(stage.tailor && fitted?.list.length && worn.some(isCloth)), newest = late ? seen : layer;
-  if ((!cut || today) && !late) film(layer); else if (today) layer.getContext('2d').drawImage(seen, 0, 0, layer.width, layer.height);
+  const late = found.took > 45 || !!(stage.tailor && fitted?.list.length && worn.some(isCloth)), newest = late ? seen : layer;
+  if (!cut && !late) film(layer);
   if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
-  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
-  // Slow graphics get fewer pictures, which leaves time for following the hands. One slow picture must not hold up the next for long.
-  next = cost > 12 ? ms + cost + Math.min(900, 2 * Math.min(cost, usual)) : 0; usual = cost;
+  const worldAt = state.mode === 'window' ? world.see(found.hands, W, H, now) : null;
+  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), world: worldAt, drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
+  // Pace only when CPU submission is heavy or when tracking itself is CPU-bound (>80ms),
+  // so WebGL draws never starve the camera tracker on slower devices without a harsh cliff.
+  const paceGap = Math.max(cost > 28 ? Math.min(180, cost) : 0, found.took > 80 ? Math.min(50, found.took * 0.25) : 0);
+  next = paceGap ? ms + paceGap : 0; usual = cost;
   pen.setTransform(1, 0, 0, 1, 0, 0);
-  if (today) {
-    pen.drawImage(layer, 0, 0);
-    const two = found.hands.length === 2; if (two && !door.open) frame = windowOf(...found.hands);
-    if (two || wide > 0) {
-      // Opening, it grows from where the hands held it until it is the whole picture.
-      const e = wide * wide * (3 - 2 * wide), out = 40 * u, all = [[-out, -out], [W + out, -out], [W + out, H + out], [-out, H + out]], p = (frame || all.map(() => ({ x: W / 2, y: H / 2 }))).map((q, i) => ({ x: q.x + (all[i][0] - q.x) * e, y: q.y + (all[i][1] - q.y) * e })), path = new Path2D(); p.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y))); path.closePath();
-      pen.save(); pen.clip(path); pen.drawImage(stage.canvas, 0, 0); pen.restore();
-      fx.edge(pen, p, o);
-    }
-  } else pen.drawImage(stage.canvas, 0, 0);
+  pen.drawImage(stage.canvas, 0, 0);
+  if (state.mode === 'window' && found.hands.length === 2) { frame = windowOf(...found.hands); fx.edge(pen, frame, o); }
   // Everything drawn on top moves with the picture under it. A big hit shakes it all.
   const shake = powers.shake; if (shake > 0.02) { pen.drawImage(view, 0, 0, W, H, shake * Math.sin(now * 71) * 14 * u, shake * Math.cos(now * 83) * 12 * u, W, H); }
   const m = motion(used, { time: now % 60, pulse, beat }); pen.save(); pen.translate(W / 2 + shake * Math.sin(now * 71) * 14 * u, H / 2 + shake * Math.cos(now * 83) * 12 * u); if (m.flip) pen.scale(-1, 1); pen.rotate(m.turn); pen.scale(m.zoom, m.zoom); pen.translate(-W / 2 - m.slide[0] * W, -H / 2 + m.slide[1] * H);
   if (state.mode === 'trail') fx.trail(pen, o);
   if (found.face) {
     // A hand in front of the face stays in front of what is drawn on it.
-    const g = layer.getContext('2d'); g.clearRect(0, 0, W, H);
-    if (['mesh', 'mirror', 'neon', 'glitter'].includes(f.face)) fx[f.face](g, found.face, o);
-    if (f.face !== 'none') { g.save(); g.globalCompositeOperation = 'destination-out'; found.hands.forEach((h) => handShape(g, h)); g.restore(); pen.drawImage(layer, 0, 0); }
+    if (f.face !== 'none') {
+      const g = layer.getContext('2d'); g.clearRect(0, 0, W, H);
+      if (['mesh', 'mirror', 'neon', 'glitter'].includes(f.face)) fx[f.face](g, found.face, o);
+      g.save(); g.globalCompositeOperation = 'destination-out'; found.hands.forEach((h) => handShape(g, h)); g.restore(); pen.drawImage(layer, 0, 0);
+    }
     fx.sing(found.face, o);
   }
   if (state.mode === 'strings') { if (found.hands.length === 2) fx.strings(pen, found.hands, o); else found.hands.forEach((h) => fx.web(pen, h, o)); }
@@ -474,38 +516,42 @@ const audio = () => { ctx ||= new (window.AudioContext || window.webkitAudioCont
 function musicNow(now) {
   if (state.ear) { const t = Math.max(0, ((now - state.ear.beat) * state.ear.bpm) / 60), age = ((t % 1) * 60) / state.ear.bpm; return { beat: Math.floor(t) % 2, pulse: Math.exp(-5 * age) }; }
   if (state.beats && player) {
-    const t = (ctx.currentTime - startedAt) % state.song.duration, b = state.beats; let i = 0, j = b.length;
+    const t = Math.max(0, (ctx.currentTime - startedAt - (ctx.outputLatency || 0))) % state.song.duration, b = state.beats; let i = 0, j = b.length;
     while (i < j) { const m = (i + j) >> 1; if (b[m] <= t) i = m + 1; else j = m; }
     if (i) return { beat: (i - 1) % 2, pulse: Math.exp(-5 * (t - b[i - 1])) };
   }
   const t = (now * state.bpm) / 60; return { beat: Math.floor(t) % 2, pulse: 0.7 * Math.exp(-5 * (t % 1)) };
 }
+const stopPlayer = () => { try { player?.stop(); player?.disconnect(); } catch { /* already stopped */ } player = null; };
 let playing = 0;
 async function playSong(get, name, credit) {
-  const run = ++playing; audio(); player?.stop(); player = null; state.beats = null; state.track = credit || null; say($('songNote'), 'Listening for the beat');
+  const run = ++playing; audio(); stopPlayer(); state.beats = null; state.track = credit || null; if (credit?.bpm) state.bpm = credit.bpm; say($('songNote'), 'Listening for the beat');
   try {
-    const sound = await ctx.decodeAudioData(await get());
+    const raw = await get();
+    if (run !== playing) return;
+    const sound = await ctx.decodeAudioData(raw);
+    if (run !== playing) return;
     const off = new OfflineAudioContext(1, Math.floor(Math.min(600, sound.duration) * RATE), RATE), s = off.createBufferSource(); s.buffer = sound; s.connect(off.destination); s.start();
     const { bpm, beats } = findBeats((await off.startRendering()).getChannelData(0));
     if (run !== playing) return;
     player = ctx.createBufferSource(); player.buffer = sound; player.loop = true; player.connect(ctx.destination); player.connect(out); player.start(); startedAt = ctx.currentTime;
-    Object.assign(state, { song: sound, beats: bpm ? beats : null, bpm: bpm || 110 }); say($('songNote'), bpm ? `Playing ${name}, ${Math.round(bpm)} beats per minute.` : `Playing ${name}. It has no steady beat, so the lights keep their own time.`);
+    Object.assign(state, { song: sound, beats: bpm ? beats : null, bpm: bpm || credit?.bpm || 110 }); say($('songNote'), bpm ? `Playing ${name}, ${Math.round(bpm)} beats per minute.` : `Playing ${name}. It has no steady beat, so the lights keep their own time.`);
   } catch (e) { if (run === playing) say($('songNote'), e.message?.startsWith("Couldn't") ? e.message : "Couldn't play that file. Try an MP3, M4A or WAV.", true); }
 }
 for (const d of [...new Set(TRACKS.map((t) => Math.floor(t.year / 10) * 10))]) { const g = Object.assign(document.createElement('optgroup'), { label: `${d}s` }); g.append(...TRACKS.filter((t) => Math.floor(t.year / 10) * 10 === d).map((t) => new Option(`${t.title}, ${t.kind.toLowerCase()}`, t.id))); $('track').append(g); }
 $('track').onchange = () => {
   hits.clear();
   const t = TRACKS.find((x) => x.id === $('track').value);
-  if (!t) { playing++; player?.stop(); player = null; state.beats = state.track = null; say($('songNote'), ''); return; }
+  if (!t) { playing++; stopPlayer(); state.beats = state.track = null; say($('songNote'), ''); return; }
   setScene(SCENES.find((s) => s.id === t.scene)); // the scene goes where the music is from
   playSong(async () => { const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again."); return r.arrayBuffer(); }, `${t.title} by ${t.by}`, t);
 };
 $('song').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) { hits.clear(); $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
 // Real hits play out loud somewhere else, and the page follows their beat.
-const quiet = () => { playing++; player?.stop(); player = null; state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
-const hits = hitPicker($('from-hit'), {
+const quiet = () => { playing++; stopPlayer(); state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
+hits = hitPicker($('from-hit'), {
   year: 1979, live: true,
-  onPick(h) { state.ear = null; if (!h) return; quiet(); if (h.bpm) state.bpm = h.bpm; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
+  onPick(h) { state.ear = null; if (!h) return; quiet(); state.bpm = h.bpm || 110; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
   onBeat(x) { if (player) quiet(); state.ear = { bpm: x.bpm, beat: x.beat }; state.bpm = x.bpm; },
   onQuiet() { state.ear = null; },
   onFree(t) { document.querySelector('[name=source][value=track]').click(); $('track').value = t.id; $('track').onchange(); },
@@ -532,17 +578,21 @@ function note(pitch) {
 // ---- Recording ----
 let recorder = null;
 function toggleRecord() {
-  if (recorder) { recorder.stop(); return; }
+  if (recorder) { try { recorder.requestData(); } catch { /* ignore */ } recorder.stop(); return; }
   const type = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), stream = view.captureStream(30);
   audio(); if (player || state.mode === 'touch') out.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   const parts = [], began = performance.now();
-  const r = recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 });
+  let r, chosen = type;
+  try { r = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 }); }
+  catch { chosen = ''; try { r = new MediaRecorder(stream); } catch { stream.getVideoTracks().forEach((t) => t.stop()); hint("Couldn't start recording in this browser."); return; } }
+  recorder = r;
   const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`; if (s >= 60) r.stop(); }, 250);
   r.ondataavailable = (e) => e.data.size && parts.push(e.data);
   r.onstop = () => {
     clearInterval(tick); recorder = null; $('clock').hidden = true; $('record').textContent = 'Record'; $('record').classList.remove('on');
     stream.getVideoTracks().forEach((t) => t.stop());
-    const mime = type || r.mimeType || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
+    if (!parts.length) { hint('Recording was too short to save. Try holding it a little longer.'); return; }
+    const mime = r.mimeType || chosen || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
     if ($('take').src) URL.revokeObjectURL($('take').src);
     $('take').src = $('save').href = URL.createObjectURL(file); $('save').download = file.name; $('done').showModal(); $('take').play().catch(() => {});
     const t = state.track; $('credit').hidden = !t; if (t) $('credit').textContent = `Music: ${t.title} by ${t.by}, ${LICENCES[t.licence]}.${t.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}`;

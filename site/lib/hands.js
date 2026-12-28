@@ -102,6 +102,50 @@ export class Doorway {
   }
 }
 
+// Two hands directly move the world behind the person. Moving both hands pans it,
+// spreading them zooms in, and turning the line between them tilts it.
+export class WorldView {
+  constructor() { this.reset(); }
+  reset() { this.x = 0; this.y = 0; this.zoom = 1; this.turn = 0; this.grab = null; this.last = null; }
+  value() { return [this.x, this.y, this.zoom, this.turn]; }
+  clamp() {
+    this.zoom = Math.max(0.65, Math.min(3.5, this.zoom));
+    this.turn = Math.max(-0.75, Math.min(0.75, this.turn));
+    const room = Math.max(0.35, (1 - 1 / this.zoom) * 0.5 + 0.25);
+    this.x = Math.max(-room, Math.min(room, this.x));
+    this.y = Math.max(-room, Math.min(room, this.y));
+    return this.value();
+  }
+  nudge(dx, dy, dz = 1, dt = 0) {
+    this.grab = null;
+    this.zoom *= dz;
+    this.x -= dx / this.zoom;
+    this.y -= dy / this.zoom;
+    this.turn += dt;
+    return this.clamp();
+  }
+  see(hands, W, H, now) {
+    if (hands.length < 2) { if (this.last != null && now - this.last > 0.3) this.grab = null; return this.value(); }
+    let pa = palmOf(hands[0]), pb = palmOf(hands[1]);
+    if (!this.grab || this.last == null || now - this.last > 0.3) {
+      if (pa.x > pb.x) [pa, pb] = [pb, pa];
+      const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+      this.grab = { center, span, angle, x: this.x, y: this.y, zoom: this.zoom, turn: this.turn, pa, pb };
+      this.last = now; return this.value();
+    }
+    const g = this.grab;
+    if (far(pa, g.pb) + far(pb, g.pa) < far(pa, g.pa) + far(pb, g.pb)) [pa, pb] = [pb, pa];
+    g.pa = pa; g.pb = pb;
+    const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+    const dt = Math.max(0.001, now - this.last), wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
+    const zoom = Math.max(0.65, Math.min(3.5, (g.zoom * span) / g.span)), turn = Math.max(-0.75, Math.min(0.75, g.turn + wrap(angle - g.angle)));
+    const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (center.x - g.center.x) / W / zoom)), ty = Math.max(-room, Math.min(room, g.y - (center.y - g.center.y) / H / zoom));
+    const calm = 1 - Math.exp(-dt * 14);
+    this.x += (tx - this.x) * calm; this.y += (ty - this.y) * calm; this.zoom += (zoom - this.zoom) * calm; this.turn += (turn - this.turn) * calm;
+    this.last = now; return this.value();
+  }
+}
+
 // ---- Finding and following ----
 // Not a hand after all: mostly outside the picture, folded to nothing, or far too big for it.
 export const isHand = (h, W, H) => h.filter((p) => p.x > 0 && p.y > 0 && p.x < W && p.y < H).length > 13 && palmSize(h) > Math.min(W, H) * 0.012 && palmSize(h) < Math.max(W, H) * 0.7;
@@ -180,13 +224,14 @@ export class Follow {
   hands(found, now) {
     this.gap = (this.gap || 0) * 0.7 + Math.min(0.4, now - (this.before ?? now)) * 0.3; this.before = now; const hold = Math.max(this.hold, 2.5 * this.gap); // a slow device looks less often
     const left = [...found], next = [];
+    const pair = found.length === 2 && Math.min(palmSize(found[0]), palmSize(found[1])) / Math.max(palmSize(found[0]), palmSize(found[1])) > 0.6;
     for (const t of this.known) {
       const size = palmSize(t.points), reach = size * (2.5 + 6 * (now - t.at)); let best = -1, d = reach;
       left.forEach((h, i) => { const e = far(palmOf(h), palmOf(t.points)); if (e < d) { d = e; best = i; } });
-      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure ||= !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
+      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure ||= pair || !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
       else if (now - t.at < hold) next.push(t);
     }
-    for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: !this.onNeck(palmOf(h)) });
+    for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: pair || !this.onNeck(palmOf(h)) });
     if (next.length > 2) { const keep = new Set([...next].sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2)); this.known = next.filter((t) => keep.has(t)); }
     else this.known = next;
     return this.known.filter((t) => t.sure).map((t) => t.points);
