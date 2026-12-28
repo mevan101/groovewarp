@@ -61,7 +61,8 @@ const at = (e, x) => {
 
 // `around` is a tempo that is known already, so only the exact speed and the place of the beats are looked for.
 function beatsIn(env, around = 0) {
-  if (env.length < HZ * 2 || !env.some((x) => x > 0)) return { bpm: null, beats: [], sure: 0 };
+  // A steady tone still leaves a little dust in the sound. Real hits are far louder than that.
+  if (env.length < HZ * 2 || !env.some((x) => x >= 1)) return { bpm: null, beats: [], sure: 0 };
   let best = { score: -1, lag: (60 * HZ) / around };
   for (let lag = Math.floor((HZ * 60) / 200); !around && lag <= Math.ceil((HZ * 60) / 55); lag++) {
     let c = 0;

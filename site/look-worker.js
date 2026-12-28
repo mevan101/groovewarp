@@ -7,7 +7,8 @@ for (const k of ['XMLHttpRequest', 'WebSocket', 'EventSource']) self[k] = undefi
 let look;
 self.onmessage = async ({ data }) => {
   try {
-    if (data === 'open') { look = await openEyes(); self.postMessage({ mesh: look.mesh }); return; }
+    if (data.open) { look = await openEyes(data.open, (loaded) => self.postMessage({ loaded })); self.postMessage({ mesh: look.mesh, delegate: look.delegate }); return; }
+    if (data === 'grow') { look.grow().catch(() => null).then((small) => self.postMessage({ grown: small })); return; } // it goes on looking meanwhile
     if (data === 'room') { look = await (await import('./room-finder.js')).openRoom(); self.postMessage({}); return; }
     if (data === 'studio') { look = await (await import('./studio.js')).openStudio(); self.postMessage({}); return; }
     const r = await look(data.picture, data.with); data.picture.close();

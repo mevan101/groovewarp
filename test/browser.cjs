@@ -104,7 +104,9 @@ writeFileSync(at('bad.mp4'), 'not a video');
     async 'their own room can stay, and changes to the time'() {
       const [page, seen] = await open(); await page.setInputFiles('#video', at('person.mp4')); await monitor(page); await tab(page, 'title'); await page.selectOption('#fx-titleKind', 'none');
       // The same corner of the room: as it was filmed, in the new place, and with the room itself changed.
-      const corner = () => shown(page, 0.12, 0.2, 0.12), face = () => shown(page, 0.5, 0.4, 0.04); await tab(page, 'scene'); await page.selectOption('#fx-keep', 'mine');
+      // Read over a few moments, as one of them can fall in a cut or a flash.
+      const usual = async (...at) => { const all = []; for (let k = 0; k < 9; k++) { all.push(await shown(page, ...at)); await page.waitForTimeout(350); } return [0, 1, 2].map((k) => all.map((c) => c[k]).sort((a, b) => a - b)[4]); };
+      const corner = () => usual(0.12, 0.2, 0.12), face = () => usual(0.5, 0.4, 0.04); await tab(page, 'scene'); await page.selectOption('#fx-keep', 'mine');
       await page.waitForTimeout(6000); const changed = await corner(), me = await face(); await page.check('[name=where][value=own]', { force: true }); await page.waitForTimeout(1500); const filmed = await corner();
       assert.ok(changed.reduce((n, v, i) => n + Math.abs(v - filmed[i]), 0) > 90, `the wall changes: ${filmed} ${changed}`); assert.ok(me[0] > 60, `the person stays: ${me}`);
       await page.check('[name=where][value=scene]', { force: true }); await source(page, 'tap'); await page.fill('#bpm', '120'); await tab(page, 'video'); await slide(page, '#seconds', 1); await page.uncheck('#reveal');
@@ -208,7 +210,7 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.route('**/live.js', async (r) => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('pen.setTransform(1, 0, 0, 1, 0, 0);', '$& window.drawn = [found.face?.[1]];') }); });
       await page.goto(`${URL_}live.html`); await page.setInputFiles('#file', at('person.mp4'));
       await page.waitForFunction(() => document.querySelector('#gate').hidden, null, { timeout: 60_000 });
-      await page.check('[value=ball]', { force: true }); await tab(page, 'place'); const place = (v) => page.check(`[name=where][value=${v}]`, { force: true });
+      await page.waitForFunction(() => window.drawn?.[0], null, { timeout: 60_000 }); await page.check('[value=ball]', { force: true }); await tab(page, 'place'); const place = (v) => page.check(`[name=where][value=${v}]`, { force: true });
       // The average colour around the tip of the nose, and at the top left of the picture, a few times over.
       const look = async () => {
         const all = []; for (let i = 0; i < 8; i++) { await page.waitForTimeout(350); all.push(await page.evaluate(() => { const [nose] = window.drawn, c = document.querySelector('#show'), g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; const mean = (x, y) => { g.drawImage(c, x - 25, y - 25, 50, 50, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); }; return nose && [mean(nose.x, nose.y), mean(60, 60)]; })); }

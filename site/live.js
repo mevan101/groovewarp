@@ -3,7 +3,7 @@ import { SCENES } from './lib/eras.js';
 import { TRACKS, LICENCES, trackUrl } from './lib/music.js';
 import { PRESETS, rgb, tidy, usePreset } from './lib/settings.js';
 import { findBeats, RATE } from './lib/beats.js';
-import { Doorway, Hold, handShape, isHeart, middle, palmSize, shapeOf, windowOf } from './lib/hands.js';
+import { Doorway, Hold, Signs, handShape, isHeart, middle, palmSize, windowOf } from './lib/hands.js';
 import { Anchor, LINES, Motion, STILL, between, edges, go, undo } from './lib/room.js';
 import { placeFor, getPlace, ownPlace, thumbUrl, PLACE_NAMES, PLACE_LABELS, PLACE_COLOURS } from './backdrops.js';
 import { ITEMS, PLAIN, outfit, tidyWear } from './lib/wardrobe.js';
@@ -15,6 +15,7 @@ import { Dresser, faceShape, lightOn, softly } from './dress.js';
 import { Stage, motion } from './stage.js';
 import { Effects, PALETTES, glowLine, light as glowAt } from './effects.js';
 import { Powers } from './powers.js';
+import { Flow } from './flow.js';
 import { startRoom, startTracker } from './tracker.js';
 import { Makeover } from './makeover.js';
 import { drawTitle, drawFrame, loadTitle, fontOf } from './title.js';
@@ -45,14 +46,16 @@ const FIXED = { size: 100, x: 0, y: 0, move: 'none' };
 const state = { mode: 'window', scene: SCENES.find((s) => s.id === 'disco-70s'), place: 'scene', set: null, track: null, song: null, hit: null, ear: null, bpm: 110, beats: null, title: null, wear: tidyWear(stored('live-wear'))[0], mix: 0, fx: { ...tidy(stored()), ...FIXED } };
 const view = $('show'), pen = view.getContext('2d', { alpha: false }), cam = canvas(), seen = canvas(), outline = canvas(), layer = canvas(), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, loop: true });
 let stage, track, mirrored = true, facing = 'user', found = { hands: [], face: null, mask: null }, shapes = [], fresh = 0, seenAt = 0;
-const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.35), clench = new Hold(0.6), release = new Hold(0.6);
+let tracePic = null;
+const signs = new Signs();
+const fx = new Effects(), peace = new Hold(0.6), thumb = new Hold(0.8), door = new Doorway(), powers = new Powers(), heart = new Hold(0.55), clench = new Hold(0.38), release = new Hold(0.38), wipe = new Hold(0.35);
 const hero = { on: false, power: 0, at: [0.5, 0.35, 0.3, 0] };
 let wide = 0, frame = null; // how far the window has opened, from 0 to 1, and its corners when the hands last held it
 const say = (el, t, bad = false) => { el.textContent = t; el.classList.toggle('bad', bad); };
 
 // ---- Choosing ----
 $('modes').replaceChildren(...MODES.map(([id, name]) => {
-  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; door.set(false, 0); wide = 0; hero.on = false; fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
+  const l = card('mode', id, name, null, id === state.mode, () => { state.mode = id; document.body.dataset.mode = id; door.set(false, 0); wide = 0; frame = null; hero.on = false; clench.reset(); release.reset(); heart.reset(); wipe.reset(); fx.clear(); powers.clear(); shows.forEach((f) => f()); overButtons(); hint(); }), c = canvas(264, 148);
   l.className = ''; l.prepend(c); drawMode(c, id); return l;
 }));
 // A small picture of each effect, made with the effect itself and a drawn pair of hands.
@@ -113,8 +116,13 @@ const pickPlace = (v) => { state.place = v; loadPlace(); };
 $('places').append(card('where', 'scene', 'Suits the scene', thumbUrl('disco'), true, pickPlace), card('where', 'own', 'Where I am', null, false, pickPlace), ...PLACE_NAMES.map((n) => card('where', n, PLACE_LABELS[n].replace(/^an? /, '').replace(/^./, (x) => x.toUpperCase()), thumbUrl(n), false, pickPlace)));
 buildTabs($('tabs'), (id) => { state.tab = id; hint(); });
 const shows = []; let saving = 0;
+function ensureRoom() {
+  if (!track || state.fx.way !== 'mine' || room.asked) return;
+  room.asked = true; startRoom().then((f) => { room.find = f; });
+}
 function setFx(change) {
   state.fx = { ...state.fx, ...change, ...FIXED }; shows.forEach((f) => f());
+  ensureRoom();
   for (const b of $('presets').children) b.setAttribute('aria-pressed', JSON.stringify({ ...usePreset(state.fx, b.textContent), ...FIXED }) === JSON.stringify(state.fx));
   clearTimeout(saving); saving = setTimeout(() => { try { localStorage.setItem('live-settings', JSON.stringify(state.fx)); } catch { /* private mode */ } }, 400);
 }
@@ -153,44 +161,84 @@ setFx({}); setScene(state.scene, false);
 // Each tip goes away after a few seconds, so it doesn't sit in front of anyone's hands.
 let tip = '', tipAt = 0;
 function hint(text) {
+  if (!looping) { $('hint').hidden = true; return; } // nothing may lie over the button that starts it
+  if (!track) { $('hint').hidden = false; const t = trouble || (loaded < 1 ? `Getting the hand tracker: ${Math.round(loaded * 100)}%` : 'Starting the hand tracker'); if ($('hint').textContent !== t) $('hint').textContent = t; return; }
   const mode = MODES.find((m) => m[0] === state.mode), t = text ?? (alone && placeName() ? 'Step closer, so the camera can see you.' : found.hands.length >= mode[3] ? '' : mode[2]);
   if (t && t !== tip) { tip = t; tipAt = performance.now(); }
   $('hint').hidden = !t || !track || (!alone && performance.now() - tipAt > 6000); if ($('hint').textContent !== t) $('hint').textContent = t;
 }
 
 // ---- Starting ----
+let videoUrl = null, starting = 0, loaded = 0, getting = null, trouble = '';
+// The tracker is fetched as soon as the page is open, so it is often there before anyone has said yes to the camera.
+// On a connection where every megabyte counts it waits for the button.
+const getTracker = () => (getting ||= startTracker((k) => { loaded = k; hint(); }).then((t) => {
+  track = t; trouble = ''; fx.net = t.mesh; overButtons(); hint();
+  ensureRoom(); t.grow(); return t;
+}).catch((e) => { getting = null; throw e; }));
+if (!navigator.connection?.saveData && navigator.connection?.type !== 'cellular') setTimeout(() => getTracker().catch(() => {}), 200);
 async function begin(open) {
-  const buttons = $('gate').querySelectorAll('button, input'); buttons.forEach((b) => { b.disabled = true; });
+  const run = ++starting, buttons = [...$('gate').querySelectorAll('button, input'), $('flip')]; buttons.forEach((b) => { b.disabled = true; });
   try {
     await open();
-    say($('gateNote'), 'Getting the hand and face tracker. The first time is up to 50 MB, so Wi-Fi is best.');
+    if (run !== starting) return;
     await video.play();
-    const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.round((n * k) / 2) * 2);
+    if (!video.videoWidth || !video.videoHeight) await new Promise((ok) => video.addEventListener('loadedmetadata', ok, { once: true }));
+    if (run !== starting) return;
+    const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
     for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
-    stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; await loadPlace(); poster(); dressUp();
-    newRoom(); track ||= await startTracker(); fx.net = track.mesh; overButtons();
-    if (!room.asked) { room.asked = true; startRoom().then((f) => { room.find = f; }); } // the page doesn't wait for this one
-    $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; hint();
-    if (!looping) { looping = true; watch(); requestAnimationFrame(show); }
+    found = { hands: [], face: null, mask: null }; shapes = [];
+    stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {};
+    loadPlace(); dressUp(); newRoom(); fresh = seenAt = 0; say($('gateNote'), '');
+    // The camera shows right away. The hands join as soon as their tracker is there.
+    getTracker().catch((e) => { trouble = e.message; hint(); });
+    $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; const first = !looping; looping = true; overButtons(); hint(); if (first) { watch(); requestAnimationFrame(show); }
   } catch (e) {
+    if (run !== starting) return;
     const why = { NotAllowedError: 'The camera is blocked. Allow it for this site in your browser settings, then try again.', NotFoundError: 'No camera found. You can use a video instead.', NotReadableError: 'Another app is using the camera. Close it and try again.' }[e.name];
     $('gate').hidden = false; say($('gateNote'), why || e.message || "Couldn't start. Try again.", true);
-  } finally { buttons.forEach((b) => { b.disabled = false; }); }
+  } finally { if (run === starting) buttons.forEach((b) => { b.disabled = false; }); }
 }
-const useCamera = () => begin(async () => {
+const useCamera = (want = facing) => begin(async () => {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera here. Open the page in Chrome or Safari.");
-  video.srcObject?.getTracks().forEach((t) => t.stop());
-  video.srcObject = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
-  mirrored = facing === 'user';
+  const old = video.srcObject; video.srcObject = null; old?.getTracks().forEach((t) => t.stop());
+  const ask = (mode) => navigator.mediaDevices.getUserMedia({ audio: false, video: mode ? { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } : true });
+  let stream, next = want;
+  try {
+    stream = await ask(want);
+  } catch (e) {
+    if (want !== facing && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) { next = facing; stream = await ask(facing); }
+    else if (e.name === 'OverconstrainedError') stream = await ask(null);
+    else throw e;
+  }
+  if (videoUrl) { URL.revokeObjectURL(videoUrl); videoUrl = null; }
+  video.removeAttribute('src');
+  video.srcObject = stream;
+  facing = next; mirrored = facing === 'user';
   // Phones that can will keep the picture in focus.
-  const lens = video.srcObject.getVideoTracks()[0]; if (lens.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  const lens = stream.getVideoTracks()[0];
+  if (lens?.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  lens?.addEventListener('ended', () => { if (video.srcObject === stream) { $('gate').hidden = false; say($('gateNote'), 'The camera stopped. Tap Use camera to start it again.', true); } }, { once: true });
 });
-$('camera').onclick = useCamera;
-$('flip').onclick = () => { if (recorder) return; facing = facing === 'user' ? 'environment' : 'user'; useCamera(); };
-$('file').onchange = (e) => e.target.files[0] && begin(async () => {
-  video.srcObject = null; video.src = URL.createObjectURL(e.target.files[0]); mirrored = false;
-  await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(new Error("This browser can't play that video. Try another one.")); });
-});
+$('camera').onclick = () => useCamera(facing);
+$('flip').onclick = () => { if (recorder) return; useCamera(facing === 'user' ? 'environment' : 'user'); };
+$('file').onchange = (e) => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (file) begin(async () => {
+    video.srcObject?.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = URL.createObjectURL(file);
+    mirrored = false;
+    const play = () => new Promise((ok, no) => {
+      const done = () => { video.removeEventListener('loadeddata', done); video.removeEventListener('error', fail); ok(); };
+      const fail = () => { video.removeEventListener('loadeddata', done); video.removeEventListener('error', fail); no(new Error("This browser can't play that video. Try another one.")); };
+      video.addEventListener('loadeddata', done); video.addEventListener('error', fail); video.src = videoUrl;
+    });
+    // Some browsers can't play what iPhones film, so that is converted first, as it is for videos.
+    try { await play(); } catch { say($('gateNote'), 'This kind of video has to be converted first. That can take a few minutes.'); const { convert } = await import('./convert.js'), made = await convert(file, 'video'); URL.revokeObjectURL(videoUrl); videoUrl = URL.createObjectURL(made); await play(); }
+  });
+};
 
 // ---- The visitor's own room ----
 const room = { find: null, busy: false, last: -9e9, took: 0, run: 0, at: STILL, motion: new Motion(), anchor: new Anchor() }, tiny = canvas(), look = canvas();
@@ -199,7 +247,7 @@ function newRoom() { room.run++; room.motion = new Motion(); room.anchor = new A
 // How the camera has moved since the last picture. People move by themselves, so the parts with people in them don't count.
 function followRoom() {
   const k = 128 / Math.max(cam.width, cam.height), w = Math.round((cam.width * k) / 4) * 4, h = Math.round((cam.height * k) / 4) * 4; if (tiny.width !== w || tiny.height !== h) { tiny.width = w; tiny.height = h; }
-  const g = tiny.getContext('2d', { willReadFrequently: true }); g.drawImage(cam, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, grey = new Float32Array(w * h); for (let i = 0; i < grey.length; i++) grey[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  const g = tiny.getContext('2d', { willReadFrequently: true }); g.drawImage(cam, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, grey = room.grey?.length === w * h ? room.grey : (room.grey = new Float32Array(w * h)); for (let i = 0; i < grey.length; i++) grey[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
   const m = found.mask;
   room.motion.see(grey, w, h, (x, y) => [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.04], [0, -0.04]].some(([a, b]) => m.data[Math.min(m.h - 1, Math.max(0, Math.floor((y + b) * m.h))) * m.w + Math.min(m.w - 1, Math.max(0, Math.floor((x + a) * m.w)))] > 90));
 }
@@ -226,8 +274,8 @@ let looping = false, alone = false, metAt = 0;
 const film = (c) => { const g = c.getContext('2d'); g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0); g.drawImage(video, 0, 0, c.width, c.height); g.setTransform(1, 0, 0, 1, 0, 0); };
 // The outline of everyone, with every tracked hand and face added, so the background can never cover those.
 function trace({ mask, hands, face }) {
-  if (outline.width !== mask.w || outline.height !== mask.h) { outline.width = mask.w; outline.height = mask.h; }
-  const g = outline.getContext('2d'), pic = g.createImageData(mask.w, mask.h); let n = 0;
+  if (outline.width !== mask.w || outline.height !== mask.h) { outline.width = mask.w; outline.height = mask.h; tracePic = null; }
+  const g = outline.getContext('2d'), pic = tracePic ||= g.createImageData(mask.w, mask.h); let n = 0;
   for (let i = 0; i < mask.data.length; i++) { pic.data[i * 4] = 255; pic.data[i * 4 + 1] = mask.worn[i] ? 255 : 0; pic.data[i * 4 + 3] = mask.data[i]; if (mask.data[i] > 127) n++; }
   alone = n < mask.data.length * 0.014 && !hands.length && !face; if (!alone) metAt = performance.now();
   g.putImageData(pic, 0, 0); g.save(); g.scale(mask.w / cam.width, mask.h / cam.height); g.fillStyle = g.strokeStyle = '#f00';
@@ -237,11 +285,16 @@ function trace({ mask, hands, face }) {
 }
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 async function watch() {
+  let videoTime = -1;
   for (;;) {
-    if (document.hidden || video.readyState < 2) { await new Promise((r) => setTimeout(r, 120)); continue; }
+    if (!track || document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) { await new Promise((r) => setTimeout(r, 120)); continue; }
+    // MediaPipe's video tasks are synchronous and keep temporal state. Looking at the
+    // same camera frame twice only burns CPU and makes the page less responsive.
+    if (video.currentTime === videoTime) { await new Promise((r) => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => r()) : requestAnimationFrame(r)); continue; }
+    videoTime = video.currentTime;
     film(cam);
     try { found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
-    shapes = found.hands.map(shapeOf); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
+    shapes = signs.see(found.hands, performance.now() / 1000); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
     seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); putOn(seen); seenAt = fresh;
     learnRoom();
@@ -271,22 +324,23 @@ function act(now) {
   const n = found.hands.length, all = (s) => n > 0 && shapes.every((x) => x === s);
   if (state.mode === 'hero') {
     if (clench.see(all('fist') && (n === 2 || !hero.on), now) && !hero.on) { hero.on = true; overButtons(); }
-    if (release.see(all('open') && n === 2, now) && hero.on) { hero.on = false; overButtons(); }
+    if (release.see(all('open') && (n === 2 || n === 1), now) && hero.on) { hero.on = false; overButtons(); }
   }
-  // Two hands making a heart send hearts up, whatever else is on.
-  if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
+  // Two hands making a heart send hearts up, unless turned off in Hands settings.
+  if (state.fx.hearts === 'off') heart.reset();
+  else if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
   powers.see(state.mode, found.hands, shapes, { u: Math.min(view.width, view.height) / 540, now, W: view.width, H: view.height, colours: hues(now), stick });
 }
 // Through the window, or back. The hands, a tap on the picture and the button all do the same.
 function stepped(now) { if (door.open) state.title = { at: now }; overButtons(); }
 function step() {
-  if (!track) return; const now = performance.now() / 1000;
+  if (!track || !looping) return; const now = performance.now() / 1000;
   if (state.mode === 'window') { door.set(!door.open, now); stepped(now); }
   if (state.mode === 'hero') { hero.on = !hero.on; overButtons(); }
 }
 function hearts() {
   const p = middle(...found.hands.flatMap((h) => [h[4], h[8]])), u = Math.min(view.width, view.height) / 540;
-  for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, v = (60 + Math.random() * 260) * u; fx.spark(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v - 130 * u, ['#ff4f6d', '#ff8fb0', '#ffffff', '#ff2e63'][k % 4], 1.6 + Math.random(), 1 + Math.random() * 1.6, 'heart'); fx.bits.at(-1).text = '\u2665\uFE0E'; }
+  for (let k = 0; k < 26; k++) { const a = Math.random() * 6.283, v = (60 + Math.random() * 260) * u; fx.spark(p.x, p.y, Math.cos(a) * v, Math.sin(a) * v - 130 * u, ['#ff4f6d', '#ff8fb0', '#ffffff', '#ff2e63'][k % 4], 1.6 + Math.random(), 1 + Math.random() * 1.6, 'heart', '\u2665\uFE0E'); }
 }
 // What is thrown at the room stays on the same spot of it when the camera moves.
 const stick = (p) => go(room.motion.at, [p.x / view.height - view.width / view.height / 2, p.y / view.height - 0.5]);
@@ -299,7 +353,7 @@ function heroNow(dt) {
   hero.kind = KINDS[state.fx.hero] || SUITS[placeName()] || 1; return state.mode === 'hero' && hero.power > 0 ? { power: hero.power, at: hero.at, kind: hero.kind } : null;
 }
 function overButtons() {
-  $('step').hidden = !['window', 'hero'].includes(state.mode) || !track; $('step').textContent = state.mode === 'hero' ? (hero.on ? 'Change back' : 'Transform') : door.open ? 'Back to today' : 'Step through'; $('full').hidden = !track; }
+  $('step').hidden = !['window', 'hero'].includes(state.mode) || !track || !looping; $('step').textContent = state.mode === 'hero' ? (hero.on ? 'Change back' : 'Transform') : door.open ? 'Back to today' : 'Step through'; $('full').hidden = !looping; }
 $('step').onclick = view.onclick = step;
 // The picture on the whole screen. iPhones can't do that for a page, so there it fills the browser window.
 function fill(on) {
@@ -320,10 +374,19 @@ for (const n of ['pointermove', 'pointerdown', 'keydown']) document.addEventList
 const hex = (h) => { const f = (n) => { const k = (n + h * 12) % 12; return Math.round(255 * (0.6 - 0.4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
 // The moving rainbow takes 30 steps, so the soft lights can be reused.
 const hues = (now) => (state.fx.palette === 'rainbow' ? [0, 1, 2, 3, 4].map((i) => hex((Math.floor(now * 6 + i * 6) % 30) / 30)) : state.fx.palette === 'scene' ? [PLACE_COLOURS[placeFor(state.scene)][2], '#ffffff', PLACE_COLOURS[placeFor(state.scene)][2], '#ffe9c9', PLACE_COLOURS[placeFor(state.scene)][2]] : PALETTES[state.fx.palette]);
-let before = 0, next = 0, usual = 0;
+let before = 0, next = 0, usual = 0, flowing; const lit = canvas();
+// Fire and lightning light up the people near them: their light falls only where the outline says somebody is.
+function shine(lights, W, H) {
+  if (!lights.length || !found.mask) return; const w = 256, h = Math.round((w * H) / W), g = lit.getContext('2d'); if (lit.width !== w || lit.height !== h) { lit.width = w; lit.height = h; }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
+  for (const l of lights) { const x = (l.x / W) * w, y = (l.y / H) * h, r = Math.max(1, (l.r / W) * w), f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, l.colour); f.addColorStop(0.35, `${l.colour}88`); f.addColorStop(1, `${l.colour}00`); g.globalAlpha = Math.min(1, l.power * 0.75); g.fillStyle = f; g.fillRect(0, 0, w, h); }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(outline, 0, 0, w, h);
+  pen.save(); pen.globalCompositeOperation = 'color-dodge'; pen.globalAlpha = 0.14; pen.drawImage(lit, 0, 0, W, H); pen.globalCompositeOperation = 'soft-light'; pen.globalAlpha = 0.6; pen.drawImage(lit, 0, 0, W, H); pen.restore();
+}
 function show(ms) {
   requestAnimationFrame(show);
-  if (!fresh || document.hidden || ms < next) return;
+  if (document.hidden || ms < next) return;
+  if (!fresh) { if (video.readyState > 1) { film(view); } return; } // until the tracker has had its first look
   const f = state.fx, now = ms / 1000, dt = Math.min(0.1, now - before); before = now;
   if (state.mode === 'window') wide = Math.min(1, Math.max(0, wide + (door.open ? dt : -dt) / 0.55));
   if (!door.open && !wide && found.hands.length < 2) frame = null;
@@ -371,11 +434,23 @@ function show(ms) {
   if (state.mode === 'ball') fx.ball(pen, found.hands, shapes, o);
   if (state.mode === 'touch') fx.touch(pen, found.hands, o, note);
   if (state.mode === 'scan') fx.scan(pen, found.hands, found.face, o);
-  if (state.mode === 'sparks') fx.sparks(found.hands, shapes, o);
-  // The rock giant's eyes glow.
-  if (state.mode === 'hero' && hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
-  powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
-  if (state.mode === 'draw' && show.last !== fresh) fx.draw(found.hands, shapes, o);
+  if (state.mode === 'sparks') fx.sparks(found.hands, shapes, o, pen);
+  // The rock giant's eyes glow, and clenched fists show a charging aura while transforming.
+  if (state.mode === 'hero') {
+    if (!hero.on && shapes.includes('fist')) found.hands.forEach((h, i) => { if (shapes[i] === 'fist') { const c = middle(h[0], h[9]); glowAt(pen, c.x, c.y, palmSize(h) * (1.5 + 0.3 * pulse), colours[0], 0.65); } });
+    if (hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
+  }
+  if (state.mode === 'fire' || state.mode === 'magic') { if (flowing === undefined) flowing = Flow.start(canvas); powers.flow = flowing; }
+  shine(powers.lights, W, H); powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
+  if (state.mode === 'draw') {
+    fx.cursor(pen, found.hands, shapes, o);
+    if (show.last !== fresh) {
+      if (shapes.some((s) => s === 'point' || s === 'pinch')) wipe.reset();
+      const canWipe = wipe.see(shapes.includes('fist'), now);
+      const drawShapes = canWipe ? shapes : shapes.map((s) => (s === 'fist' ? 'other' : s));
+      fx.draw(found.hands, drawShapes, o);
+    }
+  }
   show.last = fresh;
   fx.move(pen, o); pen.restore();
   if (state.title) {
@@ -406,7 +481,7 @@ async function playSong(get, name, credit) {
     const { bpm, beats } = findBeats((await off.startRendering()).getChannelData(0));
     if (run !== playing) return;
     player = ctx.createBufferSource(); player.buffer = sound; player.loop = true; player.connect(ctx.destination); player.connect(out); player.start(); startedAt = ctx.currentTime;
-    Object.assign(state, { song: sound, beats, bpm }); say($('songNote'), `Playing ${name}, ${Math.round(bpm)} beats per minute.`);
+    Object.assign(state, { song: sound, beats: bpm ? beats : null, bpm: bpm || 110 }); say($('songNote'), bpm ? `Playing ${name}, ${Math.round(bpm)} beats per minute.` : `Playing ${name}. It has no steady beat, so the lights keep their own time.`);
   } catch (e) { if (run === playing) say($('songNote'), e.message?.startsWith("Couldn't") ? e.message : "Couldn't play that file. Try an MP3, M4A or WAV.", true); }
 }
 for (const d of [...new Set(TRACKS.map((t) => Math.floor(t.year / 10) * 10))]) { const g = Object.assign(document.createElement('optgroup'), { label: `${d}s` }); g.append(...TRACKS.filter((t) => Math.floor(t.year / 10) * 10 === d).map((t) => new Option(`${t.title}, ${t.kind.toLowerCase()}`, t.id))); $('track').append(g); }
@@ -417,7 +492,7 @@ $('track').onchange = () => {
   setScene(SCENES.find((s) => s.id === t.scene)); // the scene goes where the music is from
   playSong(async () => { const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again."); return r.arrayBuffer(); }, `${t.title} by ${t.by}`, t);
 };
-$('song').onchange = (e) => { const file = e.target.files[0]; if (file) { hits.clear(); $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
+$('song').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) { hits.clear(); $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
 // Real hits play out loud somewhere else, and the page follows their beat.
 const quiet = () => { playing++; player?.stop(); player = null; state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
 const hits = hitPicker($('from-hit'), {
@@ -453,12 +528,13 @@ function toggleRecord() {
   const type = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), stream = view.captureStream(30);
   audio(); if (player || state.mode === 'touch') out.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   const parts = [], began = performance.now();
-  const r = recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 9e6 });
+  const r = recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 });
   const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`; if (s >= 60) r.stop(); }, 250);
   r.ondataavailable = (e) => e.data.size && parts.push(e.data);
   r.onstop = () => {
     clearInterval(tick); recorder = null; $('clock').hidden = true; $('record').textContent = 'Record'; $('record').classList.remove('on');
-    const ext = type.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: type.split(';')[0] });
+    stream.getVideoTracks().forEach((t) => t.stop());
+    const mime = type || r.mimeType || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
     if ($('take').src) URL.revokeObjectURL($('take').src);
     $('take').src = $('save').href = URL.createObjectURL(file); $('save').download = file.name; $('done').showModal(); $('take').play().catch(() => {});
     const t = state.track; $('credit').hidden = !t; if (t) $('credit').textContent = `Music: ${t.title} by ${t.by}, ${LICENCES[t.licence]}.${t.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}`;
@@ -469,6 +545,7 @@ function toggleRecord() {
   r.start(500); $('clock').textContent = '0:00'; $('clock').hidden = false; $('record').textContent = 'Stop recording'; $('record').classList.add('on');
 }
 $('record').onclick = toggleRecord;
+addEventListener('beforeunload', (e) => { if (recorder) e.preventDefault(); }); // leaving now would lose the recording
 $('again').onclick = () => $('done').close();
 $('done').onclose = () => $('take').pause();
 $('photo').onclick = () => view.toBlob((b) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: 'groovewarp-photo.jpg' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.94);

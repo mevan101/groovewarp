@@ -3,25 +3,34 @@ const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const TIPS = [4, 8, 12, 16, 20];
 export const middle = (...p) => ({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length });
 export const palmOf = (h) => middle(h[0], h[5], h[17]);
-export const palmSize = (h) => Math.max(1, far(h[0], h[9]));
+// From the wrist to the middle knuckle, or across the knuckles when the hand leans towards the camera and looks shorter than it is.
+export const palmSize = (h) => Math.max(1, far(h[0], h[9]), far(h[5], h[17]) * 1.2);
+// The tracker also says where each point is in space (`w`, in metres). Read that way, a hand means the same when it leans or turns.
+const inSpace = (a, b) => (a.w && b.w ? Math.hypot(a.w[0] - b.w[0], a.w[1] - b.w[1], a.w[2] - b.w[2]) : far(a, b));
+// Which way a hand points, from the wrist through the knuckles, as a step of length 1. With z below 0 it points at the camera.
+export function pointing(h) {
+  const m = [5, 9, 13, 17], v = h[0].w ? [0, 1, 2].map((k) => m.reduce((s, n) => s + h[n].w[k], 0) / 4 - h[0].w[k]) : [middle(...m.map((n) => h[n])).x - h[0].x, middle(...m.map((n) => h[n])).y - h[0].y, 0], l = Math.hypot(...v) || 1;
+  return { x: v[0] / l, y: v[1] / l, z: v[2] / l };
+}
 
 export function shapeOf(h) {
-  const size = palmSize(h), up = [8, 12, 16, 20].map((t) => far(h[t], h[0]) > far(h[t - 2], h[0]) * 1.12);
+  const far = inSpace, size = Math.max(1e-6, far(h[0], h[9])), up = [8, 12, 16, 20].map((t) => far(h[t], h[0]) > far(h[t - 2], h[0]) * 1.12);
   const n = up.filter(Boolean).length, thumb = far(h[4], h[17]) > far(h[2], h[17]) * 1.15;
-  if (n && far(h[4], h[8]) < size * 0.32) return 'pinch';
+  if (far(h[4], h[8]) < size * 0.32 && far(h[8], h[0]) > far(h[6], h[0]) * 0.95 && (n || far(h[8], h[0]) > size * 1.15)) return 'pinch';
   if (n === 4) return 'open';
   if (up[0] && up[1] && n === 2) return 'peace';
   if (up[0] && up[3] && n === 2) return 'horns'; // first and little finger
   if (up[0] && n === 1) return 'point';
   // Thumb up: well above the knuckles, with the other fingers folded.
-  if (!n && thumb && h[4].y < Math.min(h[5].y, h[9].y) - size * 0.35) return 'thumb';
+  if (!n && thumb && h[4].y < Math.min(h[5].y, h[9].y) - palmSize(h) * 0.35) return 'thumb';
   return n ? 'other' : 'fist';
 }
 
-// Two hands making a heart: thumbs together below, first fingers together above, and room in between.
+// Two hands making a heart: thumbs together below, first fingers curving inward to meet above, and knuckles forming the wider sides.
 export function isHeart(a, b) {
   const size = Math.max(palmSize(a), palmSize(b)), thumbs = middle(a[4], b[4]), tips = middle(a[8], b[8]);
-  return far(a[4], b[4]) < size * 0.55 && far(a[8], b[8]) < size * 0.6 && thumbs.y - tips.y > size * 0.45 && far(a[0], b[0]) > size * 0.7;
+  const thumbGap = far(a[4], b[4]), tipGap = far(a[8], b[8]), knuckleGap = far(a[5], b[5]);
+  return thumbGap < size * 0.42 && tipGap < size * 0.45 && thumbs.y - tips.y > size * 0.55 && far(a[0], b[0]) > size * 0.9 && knuckleGap > size * 0.9 && knuckleGap > tipGap * 1.4;
 }
 
 // The four corners of a frame made with both hands: thumb and first finger of each, in drawing order.
@@ -41,9 +50,20 @@ export function handShape(g, h) {
   g.beginPath(); g.moveTo(h[0].x, h[0].y); g.lineTo(h[0].x + way.x * 0.35, h[0].y + way.y * 0.35); g.lineWidth = size * 0.5; g.stroke();
 }
 
+// One odd look in between doesn't change a sign: a new one has to be seen twice running. A slow device looks too seldom to wait for that.
+export class Signs {
+  constructor() { this.was = []; }
+  see(hands, now) {
+    const slow = now - (this.at ?? now) > 0.09; this.at = now;
+    this.was = hands.map((h, i) => { const now = shapeOf(h), t = this.was[i]; return !t || slow || now === t.is || now === t.next ? { is: now } : { is: t.is, next: now }; });
+    return this.was.map((t) => t.is);
+  }
+}
+
 // Says yes once when a shape has been held for a while, then waits until it is let go.
 export class Hold {
-  constructor(seconds) { this.need = seconds; this.since = null; this.done = false; }
+  constructor(seconds) { this.need = seconds; this.since = null; this.done = false; this.gone = null; }
+  reset() { this.since = null; this.done = false; this.gone = null; }
   see(on, now) {
     if (!on) { this.gone ??= now; if (now - this.gone > 0.25) { this.since = null; this.done = false; } return false; }
     this.gone = null; this.since ??= now;
@@ -87,13 +107,13 @@ export class Doorway {
 export const isHand = (h, W, H) => h.filter((p) => p.x > 0 && p.y > 0 && p.x < W && p.y < H).length > 13 && palmSize(h) > Math.min(W, H) * 0.012 && palmSize(h) < Math.max(W, H) * 0.7;
 // Where a closer look may find a face: around the last one, and at the top of whoever takes up most of the picture. In pixels: [x, y, side].
 export function faceSpots({ w, h, data }, last, [W, H]) {
-  const spots = [], k = W / w;
+  const spots = [], kx = W / w, ky = H / h;
   if (last) { const s = Math.abs(last[454].x - last[234].x) * 3.2; spots.push([last[1].x - s / 2, last[1].y - s / 2, s]); }
   const big = groups(w, h, (i) => data[i] > 127).list.reduce((a, g) => (g && (!a || g.n > a.n) ? g : a), null);
   if (big && big.n > w * h * 0.01) {
     let sum = 0, n = 0; const end = Math.min(big.y1, big.y0 + Math.max(4, (big.y1 - big.y0) * 0.2));
     for (let y = big.y0; y <= end; y++) for (let x = big.x0; x <= big.x1; x++) if (data[y * w + x] > 127) { sum += x; n++; }
-    const s = Math.max(big.x1 - big.x0, (big.y1 - big.y0) * 0.6) * k; spots.push([(sum / Math.max(1, n)) * k - s / 2, big.y0 * k - s * 0.15, s]);
+    const s = Math.max((big.x1 - big.x0) * kx, (big.y1 - big.y0) * ky * 0.6); spots.push([(sum / Math.max(1, n)) * kx - s / 2, big.y0 * ky - s * 0.15, s]);
   }
   return spots;
 }
@@ -125,11 +145,16 @@ export function onlyPeople({ w, h, data, kind, simple = false }, face = null) {
   // `face` is [left, top, right, bottom] in dots.
   if (face && face[3] - face[1] > h * 0.14) gaps.list.forEach((g, k) => { if (g && g.x0 > 0 && g.y0 > face[3] - (face[3] - face[1]) * 0.1 && g.x1 < w - 1 && g.n < w * h * 0.25) fill[k] = true; });
   for (let i = 0; i < out.length; i++) if (fill[gaps.label[i]]) out[i] = 255;
-  // A chest that was partly missed is made whole: under a near face, as wide as two faces, where most of it was found already.
+  // A chest that was partly missed is joined between its visible sides. Do not fill the
+  // whole rectangle: that turns the room beside someone's shoulders into part of them.
   if (face && face[3] - face[1] > h * 0.14) {
     const mid = (face[0] + face[2]) / 2, wide = face[2] - face[0], box = [Math.max(0, mid - wide), face[3] + wide * 0.45, Math.min(w, mid + wide), Math.min(h, face[3] + wide * 3)].map(Math.round); let n = 0, all = 0;
     for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) { all++; if (out[y * w + x] > 90) n++; }
-    if (all && n / all > 0.45) for (let y = box[1]; y < box[3]; y++) for (let x = box[0]; x < box[2]; x++) out[y * w + x] = 255;
+    if (all && n / all > 0.45) for (let y = box[1]; y < box[3]; y++) {
+      let left = box[2], right = box[0], seen = 0;
+      for (let x = box[0]; x < box[2]; x++) if (out[y * w + x] > 90) { left = Math.min(left, x); right = Math.max(right, x); seen++; }
+      if (seen > (box[2] - box[0]) * 0.2) for (let x = left; x <= right; x++) out[y * w + x] = Math.max(out[y * w + x], data[y * w + x], 180);
+    }
   }
   return out;
 }
@@ -146,7 +171,7 @@ export function steadyFrame(last, want, W, H) {
 const steady = (last, now, dt, size) => now.map((p, i) => {
   const o = last.points[i], v = last.speed[i], vx = (p.x - o.x) / dt, vy = (p.y - o.y) / dt, a = 1 / (1 + 1 / (6.283 * 1.5 * dt)); v.x += (vx - v.x) * a; v.y += (vy - v.y) * a;
   const cut = 1.8 + 3.2 * (Math.hypot(v.x, v.y) / size), k = Math.max(Math.min(1, dt * 5), 1 / (1 + 1 / (6.283 * cut * dt))); // with few looks a second, waiting shows more than shaking
-  return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: o.z + (p.z - o.z) * k };
+  return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: (o.z || 0) + ((p.z || 0) - (o.z || 0)) * k, ...(p.w && { w: p.w }) };
 });
 const start = (points, at) => ({ points, at, speed: points.map(() => ({ x: 0, y: 0 })) });
 // Keeps each hand the same hand from look to look, and holds on for a moment when one is missed.
@@ -162,12 +187,14 @@ export class Follow {
       else if (now - t.at < hold) next.push(t);
     }
     for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: !this.onNeck(palmOf(h)) });
-    this.known = next.sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2);
+    if (next.length > 2) { const keep = new Set([...next].sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2)); this.known = next.filter((t) => keep.has(t)); }
+    else this.known = next;
     return this.known.filter((t) => t.sure).map((t) => t.points);
   }
   // Creases on a neck can look like a hand, so one that turns up there only counts once it has moved.
   onNeck(p) {
-    const f = this.last?.points; if (!f) return false; const dx = f[152].x - f[10].x, dy = f[152].y - f[10].y, l = dx * dx + dy * dy, x = p.x - f[152].x, y = p.y - f[152].y;
+    const f = this.last?.points; if (!f) return false; const dx = f[152].x - f[10].x, dy = f[152].y - f[10].y, l = dx * dx + dy * dy; if (l < 1) return false;
+    const x = p.x - f[152].x, y = p.y - f[152].y;
     const down = (x * dx + y * dy) / l, side = Math.abs(x * dy - y * dx) / l; return down > -0.15 && down < 0.9 && side < 0.5;
   }
   face(found, now) {

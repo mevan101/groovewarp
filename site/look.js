@@ -16,6 +16,26 @@ export const MESH = Object.fromEntries(['TESSELATION', 'FACE_OVAL', 'LEFT_EYE', 
 
 // Some devices only pretend to have graphics hardware. That is slower, and can stop the trackers.
 export const softwareOnly = () => { try { const g = surface(1, 1).getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); const name = g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER); g.getExtension('WEBGL_lose_context')?.loseContext(); return /swiftshader|llvmpipe|software|basic render/i.test(name); } catch { return true; } };
+// The files behind the finders, with their sizes. The browser keeps them, so another visit starts at once, also without a connection.
+export const SIZES = { 'models/hand_landmarker.task': 7819105, 'models/face_landmarker.task': 3758596, 'models/selfie_segmenter.tflite': 249537, 'models/selfie_multiclass_256x256.tflite': 16371837, 'models/room.tflite': 4647817, 'vendor/vision/vision_wasm_module_internal.wasm': 11153641 };
+const got = {}, coming = {};
+// How much of these files has arrived, from 0 to 1.
+const share = (names) => names.reduce((s, n) => s + Math.min(got[n] || 0, SIZES[n]), 0) / names.reduce((s, n) => s + SIZES[n], 0);
+async function fetchFile(name, tell) {
+  const url = at(`./${name}`), shelf = await self.caches?.open('groovewarp-finders').catch(() => null);
+  const kept = await shelf?.match(url).then((r) => r?.arrayBuffer()).catch(() => null); if (kept?.byteLength === SIZES[name]) { got[name] = SIZES[name]; return new Uint8Array(kept); }
+  const r = await fetch(url, shelf ? { cache: 'no-store' } : {}); if (!r.ok) throw new Error(`${name}: ${r.status}`);
+  const out = new Uint8Array(SIZES[name]), from = r.body.getReader(); let n = 0;
+  for (;;) { const { done, value } = await from.read(); if (done) break; if (n + value.length > out.length) throw new Error(`${name} is too long`); out.set(value, n); n += value.length; got[name] = n; tell?.(); }
+  if (n !== out.length) throw new Error(`${name} was cut off`);
+  shelf?.put(url, new Response(out.slice())).catch(() => {}); // a full disk is no reason to stop
+  return out;
+}
+const grab = (name, tell) => (coming[name] ||= fetchFile(name, tell).finally(() => { delete coming[name]; }));
+// The engine under the finders is only prepared once for all of them.
+let engine = null;
+const shared = async () => { const code = await (engine ||= grab('vendor/vision/vision_wasm_module_internal.wasm').then((b) => WebAssembly.compile(b)).catch((e) => { engine = null; throw e; })); return { instantiateWasm: (imports, ok) => { WebAssembly.instantiate(code, imports).then((i) => ok(i, code)); return {}; } }; };
+
 // How to start and end a finder.
 export async function toolbox() {
   // A module only runs once, and the library throws its starter away after each use, so it is handed back here.
@@ -25,21 +45,25 @@ export async function toolbox() {
   // Some browsers have loose canvases that can't use the graphics chip, so on the page an ordinary one is handed over.
   const link = () => (typeof document === 'undefined' ? surface(1, 1) : document.createElement('canvas'));
   const unlink = (c) => c?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
-  const make = async (Kind, model, delegate, o) => { if (starter) self.ModuleFactory = starter; const canvas = link(), t = await Kind.createFromOptions(FILES, { canvas, baseOptions: { modelAssetPath: at(`./models/${model}`), delegate }, ...o }); return Object.assign(t, { link: canvas }); };
+  const make = async (Kind, model, delegate, o) => { const modelAssetBuffer = await grab(`models/${model}`); if (starter) { self.ModuleFactory = starter; self.Module = await shared(); } const canvas = link(), t = await Kind.createFromOptions(FILES, { canvas, baseOptions: { modelAssetBuffer, delegate }, ...o }); return Object.assign(t, { link: canvas }); };
   const end = (t) => { if (!t) return; try { t.close(); } catch { /* it had already stopped */ } try { unlink(t.link); } catch { /* already gone */ } };
   return { make, end };
 }
 
-export async function openEyes() {
+// `known` is what this device turned out to do best on an earlier visit, and `tell` hears how much has arrived.
+export async function openEyes(known = {}, tell = () => {}) {
+  // Everything that is needed to begin comes at the same time. The big person finder follows later.
+  const first = ['models/hand_landmarker.task', 'models/face_landmarker.task', 'models/selfie_segmenter.tflite', ...(kind === 'module_internal' ? ['vendor/vision/vision_wasm_module_internal.wasm'] : [])], said = () => tell(share(first));
+  for (const n of first) (n.endsWith('.wasm') ? (engine ||= grab(n, said).then((b) => WebAssembly.compile(b)).catch((e) => { engine = null; throw e; })) : grab(n, said)).catch(() => {});
   const { make, end } = await toolbox();
   const small = { a: surface(2, 2), b: surface(NEAR, NEAR), c: surface(16, 16), d: surface(2, 2), e: surface(2, 2) };
   const all = async (delegate) => ({
     delegate,
     // This one follows hands from picture to picture, which holds on to fists, quick hands and hands far away much better than finding them anew each time.
     // It has to be fairly sure, or necks and arms are taken for hands.
-    hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.7, minTrackingConfidence: 0.5 }),
+    hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.55, minTrackingConfidence: 0.5 }),
     face: await make(FaceLandmarker, 'face_landmarker.task', delegate, { runningMode: 'IMAGE', numFaces: 1, minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.45 }),
-    people: await make(ImageSegmenter, 'selfie_multiclass_256x256.tflite', delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: true }),
+    people: await make(ImageSegmenter, 'selfie_segmenter.tflite', delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false }), simple: true,
   });
   let clock = 0, eyes, looks = 0, gain = 0, cost = 0, faces = [], mask = null, lastFace = null, zone = null, held = null, frame = null;
   const tick = () => (clock = Math.max(clock + 1, Math.round(performance.now())));
@@ -54,7 +78,9 @@ export async function openEyes() {
     small.a.getContext('2d').drawImage(whole, part ? part[0] : 0, part ? part[1] : 0, picture.width, picture.height, 0, 0, w, h);
     const r = eyes.people.segmentForVideo(small.a, tick());
     try {
-      if (eyes.simple) return simple(r.confidenceMasks[0], picture);
+      // The quick model sees the cropped picture too. Put its mask back in whole-picture
+      // coordinates just like the detailed model, or a close look gets stretched over the frame.
+      if (eyes.simple) return stay(spread(simple(r.confidenceMasks[0], picture, part), part, whole));
       const back = r.confidenceMasks[0], sure = back.getAsFloat32Array(), kind = r.categoryMask.getAsUint8Array().slice(), data = new Uint8ClampedArray(sure.length);
       for (let i = 0; i < data.length; i++) data[i] = (1 - sure[i]) * 255;
       // Each finder misses things that the other one sees, so what the small one is sure of is added.
@@ -77,20 +103,25 @@ export async function openEyes() {
     if (keep > 0.3 && held.w === m.w && held.h === m.h) for (let i = 0; i < m.data.length; i++) if (held.data[i] > 120 && m.data[i] > 14 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
     held = { at: now, w: m.w, h: m.h, data: m.data.slice() }; return m;
   };
-  // Where to look closer next time: around everyone, with room for arms. Null when they fill most of the picture.
-  const around = ({ w, h, data }, W, H) => {
+  // Where to look closer next time: around everyone and any tracked hands, with room for arms. Null when they fill most of the picture.
+  const around = ({ w, h, data }, W, H, tracked = []) => {
     let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0; for (let i = 0; i < data.length; i++) if (data[i] > 127) { const x = i % w, y = (i - x) / w; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    if (n < w * h * 0.002) return null; const tall = y1 - y0 + 1, wide = x1 - x0 + 1, px = Math.max(tall * 0.3, wide * 0.25), py = tall * 0.14, b = [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(w, x1 + px), Math.min(h, y1 + py)], k = W / w;
+    if (n < w * h * 0.002) return null;
+    const kx = w / W, ky = h / H;
+    for (const hand of tracked) for (const p of hand) { const x = p.x * kx, y = p.y * ky; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const tall = y1 - y0 + 1, wide = x1 - x0 + 1, px = Math.max(tall * 0.3, wide * 0.25), py = tall * 0.14, b = [Math.max(0, x0 - px), Math.max(0, y0 - py), Math.min(w, x1 + px), Math.min(h, y1 + py)], k = W / w;
     return ((b[2] - b[0]) * (b[3] - b[1])) / (w * h) < 0.62 ? [b[0] * k, b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k] : null;
   };
   // The small person finder doesn't say what is skin, so that is judged by the colour of the person's own cheeks.
-  const simple = (m, picture) => {
+  const simple = (m, picture, part) => {
     const sure = m.getAsFloat32Array(), w = m.width, h = m.height, data = new Uint8ClampedArray(sure.length), kind = new Uint8Array(sure.length), f = follow.last?.points;
     for (let i = 0; i < data.length; i++) { const k = Math.min(1, Math.max(0, (sure[i] - 0.12) / 0.5)); data[i] = 255 * k * k * (3 - 2 * k); } // it is often unsure about sleeves
     if (f && small.a.width === w) {
-      const px = small.a.getContext('2d').getImageData(0, 0, w, h).data, k = w / picture.width, tone = (i) => { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], y = r * 0.3 + g * 0.59 + b * 0.11 + 12; return [r / y, b / y]; };
-      const cheek = [50, 280, 151].map((n) => tone(Math.min(h - 1, Math.max(0, Math.round(f[n].y * k))) * w + Math.min(w - 1, Math.max(0, Math.round(f[n].x * k))))), mine = [0, 1].map((n) => cheek.map((c) => c[n]).sort((a, b) => a - b)[1]);
-      const [x0, x1, y0, y1] = [f[234].x, f[454].x, f[10].y, f[152].y].map((v) => v * k), edge = Math.abs(x1 - x0) * 0.2;
+      const px = small.a.getContext('2d').getImageData(0, 0, w, h).data, ox = part?.[0] || 0, oy = part?.[1] || 0, kx = w / picture.width, ky = h / picture.height;
+      const point = (p) => [Math.min(w - 1, Math.max(0, Math.round((p.x - ox) * kx))), Math.min(h - 1, Math.max(0, Math.round((p.y - oy) * ky)))];
+      const tone = (i) => { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], y = r * 0.3 + g * 0.59 + b * 0.11 + 12; return [r / y, b / y]; };
+      const cheek = [50, 280, 151].map((n) => { const [x, y] = point(f[n]); return tone(y * w + x); }), mine = [0, 1].map((n) => cheek.map((c) => c[n]).sort((a, b) => a - b)[1]);
+      const [a, b, c, d] = [f[234], f[454], f[10], f[152]].map(point), [x0, x1, y0, y1] = [a[0], b[0], c[1], d[1]], edge = Math.abs(x1 - x0) * 0.2;
       // Hair is what is beside the head, and whatever has the colour of the spot just above the forehead.
       const over = Math.round(y0 - (y1 - y0) * 0.12) * w + Math.round((x0 + x1) / 2), hair = over >= 0 && over < data.length && data[over] > 120 ? [px[over * 4], px[over * 4 + 1], px[over * 4 + 2]] : null;
       for (let i = 0; i < data.length; i++) if (data[i] > 60) { const x = i % w, y = (i - x) / w, t = tone(i); kind[i] = x > Math.min(x0, x1) - edge && x < Math.max(x0, x1) + edge && y > y0 - edge && y < y1 + edge * 2 ? 3 : Math.abs(t[0] - mine[0]) < 0.13 && Math.abs(t[1] - mine[1]) < 0.13 ? 2 : (y < y1 + edge && x > Math.min(x0, x1) - edge * 4 && x < Math.max(x0, x1) + edge * 4) || (hair && Math.hypot(px[i * 4] - hair[0], px[i * 4 + 1] - hair[1], px[i * 4 + 2] - hair[2]) < 26 && y < y1 + (y1 - y0) * 1.2) ? 1 : 0; }
@@ -107,6 +138,7 @@ export async function openEyes() {
     return small.d;
   };
   const inPixels = (list, x, y, w, h) => list.map((p) => ({ x: x + p.x * w, y: y + p.y * h, z: p.z * w }));
+  const handsIn = (picture, x, y, w, h) => { const r = eyes.hands.detectForVideo(picture, tick()); return r.landmarks.map((l, n) => inPixels(l, x, y, w, h).map((p, i) => { const q = r.worldLandmarks[n]?.[i]; return q ? { ...p, w: [q.x, q.y, q.z] } : p; })); };
   const closer = (picture, x, y, s) => { const g = small.b.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, NEAR, NEAR); g.drawImage(picture, x, y, s, s, 0, 0, NEAR, NEAR); };
   const follow = new Follow();
 
@@ -115,48 +147,72 @@ export async function openEyes() {
     // A slow device takes turns with the face, unless something is drawn on it ('always'), which would slip off. Hands and the outline are worked out for every picture.
     const slow = cost > 90;
     mask = people(seen);
-    // Someone further away is looked at closer. The part that is looked at stays put for as long as it fits, because moving it loses the hands for a moment.
-    frame = steadyFrame(frame, zone, W, H); let part = seen;
-    if (frame) { const [w, h] = fit({ width: frame[2], height: frame[3] }, 640); if (small.e.width !== w || small.e.height !== h) { small.e.width = w; small.e.height = h; } small.e.getContext('2d').drawImage(seen, ...frame, 0, 0, w, h); part = small.e; }
-    const hands = eyes.hands.detectForVideo(part, tick()).landmarks.map((l) => inPixels(l, ...(frame || [0, 0, W, H]))).filter((h) => isHand(h, W, H));
-    if (wantFace && (!slow || wantFace === 'always' || looks % 2 === 1 || !faces.length)) {
+    // Someone further away is looked at closer. When full-frame, downscale to 640px so MediaPipe doesn't upload/resize 1280x720 every frame.
+    frame = steadyFrame(frame, zone, W, H);
+    const crop = frame || [0, 0, W, H];
+    const [pw, ph] = fit({ width: crop[2], height: crop[3] }, 640);
+    let part = seen;
+    if (frame || pw < W || ph < H) {
+      if (small.e.width !== pw || small.e.height !== ph) { small.e.width = pw; small.e.height = ph; }
+      small.e.getContext('2d').drawImage(seen, ...crop, 0, 0, pw, ph);
+      part = small.e;
+    }
+    let hands = handsIn(part, ...crop).filter((h) => isHand(h, W, H));
+    // If a cropped view missed hands that stretched outside the body box, check the whole picture (downscaled).
+    if (frame && !hands.length && looks % 3 === 0) {
+      const [fw, fh] = fit(seen, 640);
+      if (small.e.width !== fw || small.e.height !== fh) { small.e.width = fw; small.e.height = fh; }
+      small.e.getContext('2d').drawImage(seen, 0, 0, W, H, 0, 0, fw, fh);
+      hands = handsIn(small.e, 0, 0, W, H).filter((h) => isHand(h, W, H));
+      if (hands.length) frame = null;
+    }
+    if (!wantFace) faces = [];
+    else if (wantFace === 'always' || !faces.length || (slow ? looks % 4 === 1 : looks % 3 === 1)) {
       const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
-      faces = see(seen, 0, 0, W, H);
+      const faceSource = !frame && part !== seen ? part : seen;
+      faces = see(faceSource, 0, 0, W, H);
       // Small faces are found by looking closer.
-      if (!faces.length) for (const [x, y, s] of faceSpots(mask, lastFace, [W, H])) { closer(seen, x, y, s); faces = see(small.b, x, y, s, s); if (faces.length) break; }
+      if (!faces.length) for (const [x, y, s] of faceSpots(mask, lastFace, [W, H])) { if (s < 16) continue; closer(seen, x, y, s); faces = see(small.b, x, y, s, s); if (faces.length) break; }
       lastFace = faces[0] || lastFace;
     }
     const now = performance.now(), took = now - began; if (++looks > 3) cost = cost ? cost * 0.85 + took * 0.15 : took;
     const face = follow.face(faces[0] || null, now / 1000), k = mask.w / W, edges = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
     const data = onlyPeople(mask, edges), worn = new Uint8ClampedArray(data.length); for (let i = 0; i < worn.length; i++) { const k = mask.kind[i]; worn[i] = k === 1 || k === 2 || k === 3 ? 0 : data[i]; } // clothes: whatever of them isn't hair, skin or face
-    const outline = { w: mask.w, h: mask.h, data, worn }; zone = around(outline, W, H);
-    return { hands: follow.hands(hands, now / 1000), face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
+    const trackedHands = follow.hands(hands, now / 1000);
+    const outline = { w: mask.w, h: mask.h, data, worn }; zone = around(outline, W, H, trackedHands);
+    return { hands: trackedHands, face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
   }
 
-  // Graphics hardware is usually far quicker, but not everywhere, so both are timed and the better one stays.
-  const time = () => { const c = surface(640, 360), best = [Infinity, Infinity]; c.getContext('2d').fillRect(0, 0, 640, 360); for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.people.segmentForVideo(c, tick()).close(); const m = performance.now(); eyes.face.detect(c); eyes.hands.detectForVideo(c, tick()); if (i) { best[0] = Math.min(best[0], m - t); best[1] = Math.min(best[1], performance.now() - t); } } eyes.outline = best[0]; return best[1]; };
-  let quick = Infinity;
-  if (!softwareOnly()) try { eyes = await all('GPU'); quick = time(); } catch (e) { console.warn(e); shut(eyes); eyes = null; }
-  if (quick > 70) {
+  // Graphics hardware is usually far quicker, but not everywhere, so both are timed once and the better one stays. The next visit goes straight to it.
+  const blank = surface(640, 360); blank.getContext('2d').fillRect(0, 0, 640, 360);
+  const time = () => { let best = Infinity; for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.face.detect(blank); eyes.hands.detectForVideo(blank, tick()); if (i) best = Math.min(best, performance.now() - t); } return best; };
+  const start = async () => {
+    if (known.delegate) try { eyes = await all(known.delegate); eyes.hands.detectForVideo(blank, tick()); return; } catch (e) { console.warn(e); shut(eyes); eyes = null; known = {}; }
+    let quick = Infinity;
+    if (!softwareOnly()) try { eyes = await all('GPU'); quick = time(); } catch (e) { console.warn(e); shut(eyes); eyes = null; }
+    if (quick <= 70) return;
     const had = eyes; shut(had); eyes = null;
-    try { eyes = await all('CPU'); if (time() > quick) { shut(eyes); eyes = null; } } catch (e) { shut(eyes); eyes = null; if (!had) throw e; }
-    if (!eyes) { eyes = await all('GPU'); time(); }
-  }
-  // Where the detailed person finder is slow, a much smaller one takes over.
-  const lighten = async () => {
-    const slow = eyes.outline >= 100; if (slow) end(eyes.people);
-    const quick = await make(ImageSegmenter, 'selfie_segmenter.tflite', eyes.delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
-    if (slow) Object.assign(eyes, { people: quick, simple: true }); else eyes.second = quick;
+    try { eyes = await all('CPU'); if (had && time() > quick) { shut(eyes); eyes = null; } } catch (e) { shut(eyes); eyes = null; if (!had) throw e; }
+    eyes ||= await all('GPU');
   };
-  await lighten();
+  await start();
+  // The detailed person finder also tells hair, skin and clothes apart. It is big, so it joins once everything runs, if the device is quick enough for it.
+  const grow = async () => {
+    const mine = eyes; if (known.small || !mine.simple) return known.small = true;
+    const best = await make(ImageSegmenter, 'selfie_multiclass_256x256.tflite', mine.delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: true });
+    let took = Infinity; for (let i = 0; i < 3; i++) { const t = performance.now(); best.segmentForVideo(blank, tick()).close(); if (i) took = Math.min(took, performance.now() - t); await new Promise((r) => setTimeout(r)); } // hands go on in between
+    if (took >= 75 || eyes !== mine) { end(best); known.small = eyes === mine; return known.small; }
+    // Both together see the most, but only the quickest devices have time for that.
+    const little = mine.people; Object.assign(mine, { people: best, simple: false }); if (took < 45) mine.second = little; else end(little); return false;
+  };
   // Some graphics hardware only fails once there is something to see. Then it carries on without it.
   const safely = async (picture, wantFace) => {
     try { return look(picture, wantFace); } catch (e) {
       if (eyes.delegate !== 'GPU') throw e;
-      console.warn(e); shut(eyes);
-      eyes = await all('CPU'); time(); await lighten(); mask = null; faces = []; lastFace = null; cost = 0; looks = 0;
+      console.warn(e); shut(eyes); known.small = true;
+      eyes = await all('CPU'); mask = null; faces = []; lastFace = null; zone = null; held = null; frame = null; cost = 0; looks = 0;
       return look(picture, wantFace);
     }
   };
-  return Object.assign(safely, { mesh: MESH });
+  return Object.assign(safely, { mesh: MESH, delegate: eyes.delegate, grow });
 }

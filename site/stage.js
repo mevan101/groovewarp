@@ -52,10 +52,10 @@ vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
 float person(vec2 q) {
   float m = body(q, 0.), near = bare > 0. ? body(q, 3.) : m;
   if (m < 0.03 || min(m, near) > 0.97) return m;
-  vec3 me = pic(q, 0.), one = vec3(0.); vec2 px = 1.7 / vec2(256.); float sum = 0., all = 0., n = .001;
-  for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
+  vec3 me = pic(q, 0.), one = vec3(0.); vec2 px = 2.2 / vec2(256.); float sum = 0., all = 0., n = .001;
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
     vec2 d = vec2(x, y); vec3 a = pic(q + d * px, 1.), c = a - me; float b = body(q + d * px, 0.);
-    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.1); sum += w * b; all += w; b = max(0., b - .6); one += a * b; n += b;
+    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.18); sum += w * b; all += w; b = max(0., b - .6); one += a * b; n += b;
   }
   m = sum / all; if (bare <= 0.) return m;
   // It is known what the empty room looks like there, so every doubtful dot is compared with that and with the person.

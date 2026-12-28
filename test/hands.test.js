@@ -55,6 +55,20 @@ test('the outline loses things that are not people, and gets no holes in the mid
   assert.deepEqual([at(20, 15), at(50, 10), at(20, 37), at(29, 37)], [255, 0, 255, 0]); // someone, a lamp, a doubtful hole, a real gap
 });
 
+test('repairing a partly missed chest does not keep the room beside it', () => {
+  const w = 100, h = 100, data = new Uint8ClampedArray(w * h), kind = new Uint8Array(w * h);
+  const put = (x, y, a, b, value = 255, label = 2) => {
+    for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) { data[j * w + i] = value; kind[j * w + i] = label; }
+  };
+  put(40, 8, 20, 22, 255, 3); // face
+  put(34, 30, 32, 65); // body, narrower than the repair box
+  put(48, 45, 4, 35, 20, 0); // a doubtful vertical hole in the shirt
+  const out = onlyPeople({ w, h, data, kind }, [40, 8, 60, 30]);
+  assert.ok(out[55 * w + 50] > 90, 'the missed shirt is joined');
+  assert.equal(out[55 * w + 31], 0, 'the room beside the shoulder stays out');
+  assert.equal(out[80 * w + 69], 0, 'the repair is not a solid rectangle');
+});
+
 // The open hand from the photo, upright, with some fingers folded, put anywhere at any size.
 function upright(x, y, size, folded = [], flip = 1) {
   const h = hand('left_hands'), a = Math.atan2(h[9].y - h[0].y, h[9].x - h[0].x) + Math.PI / 2, k = size / palmSize(h), c = Math.cos(-a), s = Math.sin(-a);
@@ -110,4 +124,82 @@ test('drawing in the air keeps up with a quick finger, also when a slow phone lo
   // Two fingers draw two lines.
   const e = new Effects(); for (let k = 0; k < 20; k++) e.draw([upright(300 + k * 9, 500, 80, [9, 13, 17]), upright(900 - k * 9, 500, 80, [9, 13, 17])], ['point', 'point'], { u: 1, colours: ['#fff'], time: k / 15 });
   assert.equal(e.ink.length, 2);
+});
+
+test('heart detection ignores ordinary nearby hands, pinch with folded fingers still reads as pinch, and Follow keeps z finite', () => {
+  // Two upright hands held close together (not curving inward into a heart) must not trigger hearts.
+  const nearA = upright(300, 420, 90), nearB = upright(385, 420, 90, [], -1);
+  nearA[4] = { x: 338, y: 400 }; nearB[4] = { x: 350, y: 400 };
+  nearA[8] = { x: 332, y: 335 }; nearB[8] = { x: 358, y: 335 };
+  nearA[5] = { x: 325, y: 370 }; nearB[5] = { x: 365, y: 370 };
+  assert.ok(!isHeart(nearA, nearB), 'narrow parallel hands are not a heart');
+
+  // Pinch with middle/ring/pinky folded still counts as pinch, while a fist stays a fist.
+  const pinch = upright(400, 420, 90, [9, 13, 17]);
+  pinch[8] = { x: pinch[6].x + 2, y: pinch[6].y - 12 };
+  pinch[4] = { x: pinch[8].x + 6, y: pinch[8].y + 4 };
+  assert.equal(shapeOf(pinch), 'pinch');
+  assert.equal(shapeOf(hand('fist')), 'fist');
+
+  // Follow.hands() does not turn missing z coordinates into NaN, and Hold.reset() clears state.
+  const f = new Follow();
+  const h1 = upright(300, 400, 80), h2 = upright(310, 400, 80);
+  f.hands([h1], 0);
+  const out = f.hands([h2], 0.05);
+  assert.ok(out[0].every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)));
+  const hold = new Hold(0.5);
+  assert.equal(hold.see(true, 0), false);
+  hold.reset();
+  assert.equal(hold.see(true, 0.4), false);
+  assert.equal(hold.see(true, 0.95), true);
+});
+
+test('effects clean up stale hand state, faded ink lines, and particle cap text safely', () => {
+  const e = new Effects();
+  // Sparks must not fire from a stale fist after the hand leaves and re-enters open.
+  const fist = upright(400, 400, 80, [5, 9, 13, 17]), open = upright(400, 400, 80);
+  e.sparks([fist], ['fist'], { u: 1, colours: ['#ff0000', '#00ff00'], pulse: 0, dt: 0.03, amount: 1 });
+  e.sparks([], [], { u: 1, colours: ['#ff0000', '#00ff00'], pulse: 0, dt: 0.03, amount: 1 });
+  const before = e.bits.length;
+  e.sparks([open], ['open'], { u: 1, colours: ['#ff0000', '#00ff00'], pulse: 0, dt: 0.03, amount: 1 });
+  assert.ok(e.bits.length - before < 10, 'no burst from stale fist');
+
+  // Fading ink lines out in move() must not crash subsequent draw().
+  const pt = upright(400, 400, 80, [9, 13, 17]);
+  e.draw([pt], ['point'], { u: 1, colours: ['#ff0000'], time: 0 });
+  const line = e.ink[0];
+  line.points.length = 0;
+  assert.doesNotThrow(() => e.draw([pt], ['point'], { u: 1, colours: ['#ff0000'], time: 0.1 }));
+
+  // Reaching the 1100 particle cap must not overwrite the last particle's text.
+  e.clear();
+  for (let i = 0; i < 1200; i++) e.spark(0, 0, 0, 0, '#ff0000', 1, 1, 'dot', i === 1099 ? 'keep' : null);
+  assert.equal(e.bits.length, 1100);
+  assert.equal(e.bits.at(-1).text, 'keep');
+});
+
+test('a hand means the same when it leans towards the camera', async () => {
+  const { shapeOf, pointing } = await import('../site/lib/hands.js');
+  // A flat V sign in space, in metres, and how it looks from the front after leaning.
+  const flat = [[0, 0], [-.03, -.02], [-.035, -.04], [-.02, -.05], [-.005, -.05], [-.025, -.08], [-.03, -.115], [-.033, -.135], [-.036, -.155], [0, -.085], [.005, -.125], [.008, -.15], [.01, -.17], [.02, -.08], [.02, -.1], [.018, -.075], [.016, -.06], [.038, -.07], [.038, -.085], [.034, -.065], [.03, -.055]];
+  for (const lean of [0, 0.8, 1.2, 1.4]) { const h = flat.map(([x, y]) => { const w = [x, y * Math.cos(lean), y * Math.sin(lean)]; return { x: 300 + w[0] * 2000, y: 300 + w[1] * 2000, z: w[2] * 2000, w }; }); assert.equal(shapeOf(h), 'peace', `leaning ${lean}`); if (lean > 1) assert.ok(pointing(h).z < -0.8); }
+});
+test('one odd look in between does not change a sign', async () => {
+  const { Signs } = await import('../site/lib/hands.js'), s = new Signs(), fist = Array.from({ length: 21 }, (_, i) => ({ x: i % 4, y: [5, 9, 13, 17].includes(i) ? -40 : i ? -30 : 0 })), open = fist.map((p, i) => ({ x: p.x, y: i ? -40 - ((i - 1) % 4) * 25 : 0 }));
+  const a = s.see([fist], 0)[0], odd = s.see([open], 0.03)[0]; assert.equal(odd, a); assert.equal(s.see([fist], 0.06)[0], a);
+  s.see([open], 0.09); assert.notEqual(s.see([open], 0.12)[0], a);
+});
+test('the finders are as big as the page expects, or it would never keep them', async () => {
+  const { readFileSync, statSync } = await import('node:fs'), list = readFileSync(new URL('../site/look.js', import.meta.url), 'utf8').match(/SIZES = (\{.*?\});/)[1];
+  for (const [, name, size] of list.matchAll(/'([^']+)': (\d+)/g)) assert.equal(statSync(new URL(`../site/${name}`, import.meta.url)).size, +size, name);
+});
+test('a steady tone has no beat', async () => {
+  const { findBeats, RATE } = await import('../site/lib/beats.js'), n = (RATE || 11025) * 8;
+  assert.equal(findBeats(Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.2) * 0.5)).bpm, null);
+});
+test('a web aimed at the camera lands close by and big', async () => {
+  const { Powers } = await import('../site/powers.js');
+  const flat = [[0, 0], [-.03, -.02], [-.035, -.04], [-.02, -.05], [-.005, -.05], [-.025, -.08], [-.03, -.115], [-.033, -.135], [-.036, -.155], [0, -.085], [.005, -.11], [.004, -.085], [.004, -.065], [.02, -.08], [.02, -.1], [.018, -.075], [.016, -.06], [.038, -.07], [.04, -.1], [.042, -.12], [.044, -.14]];
+  const shot = (lean) => { const p = new Powers(), h = flat.map(([x, y]) => { const w = [x, y * Math.cos(lean), y * Math.sin(lean)]; return { x: 640 + w[0] * 1000, y: 600 + w[1] * 1000, z: 0, w }; }), o = { u: 1.3, W: 1280, H: 720, colours: ['#ff0000'], stick: (q) => q }; p.see('web', [h], ['open'], { ...o, now: 1 }); p.see('web', [h], ['horns'], { ...o, now: 2 }); const w = p.webs[0]; return { size: w.size, far: Math.hypot(w.to.x - h[0].x, w.to.y - h[0].y) }; };
+  const up = shot(0), at = shot(1.4); assert.ok(at.size > up.size * 1.5, `${at.size} ${up.size}`); assert.ok(at.far < up.far * 0.7, `${at.far} ${up.far}`);
 });

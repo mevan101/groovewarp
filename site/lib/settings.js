@@ -44,6 +44,7 @@ export const GROUPS = {
   hands: [
     pick('palette', 'Colours', 'neon', { neon: 'Neon', scene: 'From the scene', rainbow: 'Moving rainbow', gold: 'Gold', ice: 'Ice', fire: 'Fire', white: 'White light' }),
     range('thick', 'Thickness', 100, 30, 300), range('amount', 'How much', 100, 20, 300), range('glow', 'Glow', 100, 0, 200), pick('fade', 'Drawings stay', 'keep', { keep: 'Until I make a fist', slow: 'Ten seconds', fast: 'Two seconds' }),
+    pick('hearts', 'Heart sign', 'on', { on: 'Send hearts', off: 'Off' }),
   ],
   face: [
     pick('face', 'On your face', 'none', { none: 'Nothing', mesh: 'Face lines', mirror: 'Mirror ball', neon: 'Neon features', glitter: 'Glitter' }), range('facePower', 'Strength', 80, 20, 100),
