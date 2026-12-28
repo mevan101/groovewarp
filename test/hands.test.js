@@ -210,3 +210,27 @@ test('Transform settings include the original Comic suit option', async () => {
   assert.ok(heroPick, 'hero control should exist');
   assert.ok(heroPick.options.some(([k, v]) => k === 'suit' && v === 'Comic suit'));
 });
+
+test('WorldView pans, zooms, tilts with two hands, survives swaps, and resets cleanly', async () => {
+  const { WorldView } = await import('../site/lib/hands.js');
+  const handAt = (x, y) => Array.from({ length: 21 }, (_, i) => ({ x: x + (i === 5 ? -20 : i === 17 ? 20 : 0), y: y + (i === 0 ? 30 : 0), z: 0 }));
+  const w = new WorldView();
+  assert.deepEqual(w.value(), [0, 0, 1, 0]);
+  // Initial grab sets baseline without jumping.
+  w.see([handAt(400, 360), handAt(880, 360)], 1280, 720, 1.0);
+  assert.deepEqual(w.value(), [0, 0, 1, 0]);
+  // Spread hands apart, shift right, and tilt (even if hand array order swaps).
+  const [x, y, zoom, turn] = w.see([handAt(1060, 460), handAt(420, 260)], 1280, 720, 1.2);
+  assert.ok(zoom > 1.2, `expected zoom > 1.2, got ${zoom}`);
+  assert.ok(x < 0, `expected pan x < 0 when hands move right, got ${x}`);
+  assert.ok(turn > 0.1, `expected positive tilt, got ${turn}`);
+  // Brief single-hand dropout keeps view stable without snapping back.
+  const held = w.see([handAt(420, 260)], 1280, 720, 1.3);
+  assert.deepEqual(held, [x, y, zoom, turn]);
+  // Pointer nudge zooms and pans within clamped bounds.
+  const nudged = w.nudge(0.2, -0.1, 1.5, 0.1);
+  assert.ok(nudged[2] <= 3.5 && nudged[2] > zoom);
+  // Reset restores neutral view.
+  w.reset();
+  assert.deepEqual(w.value(), [0, 0, 1, 0]);
+});

@@ -14,7 +14,7 @@ void main() { vec4 n = texture(now, vec2(uv.x, 1. - uv.y)); o = vec4(mix(vec2(n.
 // Positions are measured from the top left, in parts of the picture.
 const PLACE = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D frame, mask, place0, place1, title, plate; uniform float bare, glued; uniform vec4 box; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
+uniform sampler2D frame, mask, place0, place1, title, plate; uniform float bare, glued; uniform vec4 box, world; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
 uniform vec4 heroAt; uniform int heroKind; uniform float hero, time; uniform float cut, pulse, swap, light, shadow, softness, roomLight, glow, line, sticker, copies, behind, firm, worn, feet, shine; uniform bool cover;
 vec2 inBox(vec2 q) { return (q - box.xy) / box.zw; }
 float inside(vec2 q) { vec2 e = step(vec2(0.), q) * step(q, vec2(1.)); return e.x * e.y; }
@@ -23,7 +23,8 @@ vec3 pic(vec2 q, float lod) { return textureLod(frame, q, lod).rgb; }
 float hat(vec2 q, float lod) { return worn > 0. ? textureLod(frame, q, lod).a * inside(q) : 0.; }
 float body(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod > 0. ? lod + 1. : 0.).r * inside(q); }
 float soft(vec2 q, float lod) { return max(body(q, lod), hat(q, lod > 0. ? lod + 2. : 0.)); }
-vec3 room(vec2 q, float lod) { return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
+vec2 worldAt(vec2 q) { float asp = size.x / size.y, s = sin(world.w), c = cos(world.w); vec2 p = mat2(c, -s, s, c) * ((q - .5) * vec2(asp, 1.) / world.z); return clamp(p / vec2(asp, 1.) + .5 + world.xy, 0., 1.); }
+vec3 room(vec2 q, float lod) { q = worldAt(q); return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
 float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 12; i++) { float a = float(i) * .5236; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 12.; }
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
@@ -31,8 +32,8 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 vec2 plates(vec2 p) { vec2 id = floor(p); float a = 9., b = 9., n = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = id + vec2(x, y); float d = length(c + .15 + .7 * vec2(rnd(c), rnd(c + 7.7)) - p); if (d < a) { b = a; a = d; n = rnd(c + 3.3); } else if (d < b) b = d; } return vec2(b - a, n); }
 // Turns whoever is there into something else. The pattern is fixed to the head, so it moves and grows with the body.
 vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
-  float s = sin(-heroAt.w), k = cos(-heroAt.w); vec2 p = mat2(k, s, -s, k) * ((q - heroAt.xy) * vec2(size.x / size.y, 1.)) / heroAt.z; float y = dot(me, vec3(.299, .587, .114)), front = hero * 1.3 - length(p - vec2(0., 1.1)) / 6.5 - noise(p * 2.6) * .16; if (front <= 0.) return me;
-  float full = smoothstep(0., .05, front), hot = (1. - smoothstep(.0, .11, front)) * step(hero, .995); vec3 c;
+  float s = sin(-heroAt.w), k = cos(-heroAt.w); vec2 p = mat2(k, s, -s, k) * ((q - heroAt.xy) * vec2(size.x / size.y, 1.)) / max(.16, heroAt.z); float y = dot(me, vec3(.299, .587, .114)), front = hero * 1.75 - length(p - vec2(0., 1.1)) / 9.5 - noise(p * 2.6) * .16; if (hero < .995 && front <= 0.) return me;
+  float full = hero >= .995 ? 1. : smoothstep(0., .05, front), hot = (1. - smoothstep(.0, .11, front)) * step(hero, .995); vec3 c;
   vec3 N = normalize(vec3(-dFdx(y) * 24., -dFdy(y) * 24., 1.)); float fres = pow(1. - smoothstep(.42, .98, m), 1.6);
   if (heroKind == 1) { // volcanic basalt stone with glowing magma fissures
     vec2 big = plates(p * 2.1 + .35 * vec2(noise(p * 3.), noise(p * 3. + 9.))), few = plates(p * 6.3);
@@ -53,7 +54,7 @@ vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
     c += (1. - smoothstep(.0, .032, big.x)) * vec3(.8, .96, 1.) * .75 + (1. - smoothstep(.0, .022, fine.x)) * vec3(.55, .85, 1.) * .25;
     c += step(.986, rnd(floor(p * 48.) + floor(time * 3.))) * .9 + vec3(.65, .92, 1.) * fres * .85 + vec3(.4, .8, 1.) * pulse * .14;
   } else if (heroKind == 3) { // physically-inspired metallic gold reflecting the live room
-    vec3 env = room(clamp(q + N.xy * .18, 0., 1.), 3.); float envL = dot(env, vec3(.299, .587, .114));
+    vec2 rq = clamp(q + N.xy * .18, 0., 1.); vec3 env = cut > 0. ? room(rq, 3.) : pic(rq, 3.); float envL = dot(env, vec3(.299, .587, .114));
     float spec = pow(max(0., dot(N, normalize(vec3(-.25, -.45, .85)))), 18.), brushed = .04 * sin(p.y * 55. + noise(p * 8.) * 4.);
     float t = clamp(sqrt(y) * .88 + .08 + brushed + .08 * sin(p.y * 5. + y * 12. + time * .7), 0., 1.);
     vec3 gold = mix(vec3(.16, .07, .01), vec3(.88, .56, .12), smoothstep(.04, .48, t));
@@ -162,7 +163,13 @@ void main() {
       vec2 k = size / frameSize; float z = max(k.x, k.y); vec2 b = (q - .5) * k / z + .5; vec3 a = vec3(0.);
       for (int i = 0; i < 12; i++) { float t = float(i) * 2.4; a += pic(b + vec2(cos(t), sin(t)) * .012 * sqrt(float(i)), 4.); }
       c = a / 12. * .72;
-    } else c = pic(f, 0.);
+    } else {
+      c = pic(f, 0.);
+      if (hero > 0.) {
+        float e = .06 + softness * .2, m = soft(f, 5.) < .004 ? 0. : max(smoothstep(firm - e, firm + e, person(f)), hat(f, 0.));
+        if (m > .003) { c = mix(c, changed(c, c, q, m), m); who = m; }
+      }
+    }
   }
   o = vec4(c, who);
 }`;
@@ -403,7 +410,7 @@ export class Stage {
   // fx: the visitor's settings. look: the scene's film look, or null to leave the picture as it was filmed.
   // shot: { zoom, from, to } brings the camera closer (see framing in lib/plan.js). feet: how far down the clip people's
   // feet are, or 0 when they can't be seen. bare: without the clothes of the time. tone: [black, strength], which takes the haze out of a pale clip.
-  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, titleAge = 9, behind = false, border = false, words = false, wordsPop = 1, white = 0, time = 0, since = null, count = 0, shot = null, feet = 0, tone = [0, 1], firm = 0.55, sharp = 0, bare = false, room = null, hero = null, drawn = 0 }, to = null) {
+  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, titleAge = 9, behind = false, border = false, words = false, wordsPop = 1, white = 0, time = 0, since = null, count = 0, shot = null, feet = 0, tone = [0, 1], firm = 0.55, sharp = 0, bare = false, room = null, hero = null, world = null, drawn = 0 }, to = null) {
     const W = this.canvas.width, H = this.canvas.height, m = look ? motion(fx, { time, pulse, beat, since, cut: count }) : motion(DEFAULTS, { time: 0, pulse: 0, beat: 0 });
     const back = cut && behind, glued = !!room?.glued; // glued: the changed room lies exactly over the clip, wherever that goes
     if (room) m.cam = [0, 0, 1]; // the visitor's own room moves with the camera, so nothing is added
@@ -417,7 +424,7 @@ export class Stage {
     const soft = cut && fx.blur > 2 && (!room || room.whole) ? this.lens(Math.min(100, fx.blur * (shot ? 1 + (shot.zoom - 1) * 0.8 : 1)), W, H) : [this.t.place0, this.t.place1];
     const [place0, place1] = room ? [0, 1].fill(this.makeover.draw(room, { frame: this.t.frame, mask: this.masks[0].tex, places: soft, swap: lightsAt(beat, pulse, fx.swap / 100), pulse: pulse * (fx.swap / 100), W: glued ? frameSize[0] : W, H: glued ? frameSize[1] : H })) : soft, pop = titleAge < 0.35 ? 1 + 0.3 * (1 - titleAge / 0.35) ** 3 : 1 + 0.025 * pulse;
     this.run(this.pPlace, this.scene, {
-      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, plate: room ? this.makeover.plate.tex : this.t.title, bare: room ? 1 : 0, glued: glued ? 1 : 0, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
+      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, plate: room ? this.makeover.plate.tex : this.t.title, bare: room ? 1 : 0, glued: glued ? 1 : 0, box: [x / W, y / H, w / W, h / H], world: world || [0, 0, 1, 0], size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
       hero: hero?.power || 0, heroKind: hero?.kind || 0, heroAt: hero?.at || [0.5, 0.4, 0.3, 0], time: time % 600,
       pulse: pulse * (fx.swap / 100), swap: lightsAt(beat, pulse, fx.swap / 100), light: fx.light / 100, shadow: (fx.shadow / 100) * (room && !room.whole ? 0.4 : 1), softness: fx.soft / 100, roomLight: fx.roomLight / 100, copies: fx.copies, firm,
       glow: fx.outline === 'glow' ? 1 : 0, line: fx.outline === 'line' ? 1 : 0, sticker: fx.outline === 'sticker' ? 1 : 0, title: this.t.title, behind: back ? title : 0, glowColour: rgb(fx.outlineColour),
@@ -427,7 +434,8 @@ export class Stage {
       zoom: m.zoom, turn: m.turn, slide: m.slide, smear: m.smear, split: m.split, flip: m.flip, extra: look ? EXTRAS.indexOf(fx.extra) : 0, extraPower: fx.extraPower / 100, extraBeat: pulse, drawn: drawn || DRAWN.indexOf(fx.drawn), sharp, ...gradeOf(look || 'clean', fx),
     });
   }
-  // How long a drawing takes, in milliseconds: reading one dot back waits for it to finish.
-  timed(fn) { const t = performance.now(); fn(); this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); return performance.now() - t; }
+  // CPU submission time is enough to avoid overloading the main thread. A readPixels
+  // fence here used to stall every frame until the GPU had finished all prior work.
+  timed(fn) { const t = performance.now(); fn(); return performance.now() - t; }
   free() { this.g.getExtension('WEBGL_lose_context')?.loseContext(); }
 }

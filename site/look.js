@@ -169,7 +169,13 @@ export async function openEyes(known = {}, tell = () => {}) {
     if (!wantFace) faces = [];
     else if (wantFace === 'always' || !faces.length || (slow ? looks % 4 === 1 : looks % 3 === 1)) {
       const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
-      const faceSource = !frame && part !== seen ? part : seen;
+      let faceSource = !frame && part !== seen ? part : seen;
+      if (faceSource === seen && Math.max(W, H) > 640) {
+        const [fw, fh] = fit(seen, 640);
+        if (small.e.width !== fw || small.e.height !== fh) { small.e.width = fw; small.e.height = fh; }
+        small.e.getContext('2d').drawImage(seen, 0, 0, W, H, 0, 0, fw, fh);
+        faceSource = small.e;
+      }
       faces = see(faceSource, 0, 0, W, H);
       // Small faces are found by looking closer.
       if (!faces.length) for (const [x, y, s] of faceSpots(mask, lastFace, [W, H])) { if (s < 16) continue; closer(seen, x, y, s); faces = see(small.b, x, y, s, s); if (faces.length) break; }

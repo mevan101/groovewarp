@@ -102,6 +102,45 @@ export class Doorway {
   }
 }
 
+// Two hands directly move the world behind the person. Moving both hands pans it,
+// spreading them zooms in, and turning the line between them tilts it.
+export class WorldView {
+  constructor() { this.reset(); }
+  reset() { this.x = 0; this.y = 0; this.zoom = 1; this.turn = 0; this.grab = null; this.last = null; }
+  value() { return [this.x, this.y, this.zoom, this.turn]; }
+  clamp() {
+    this.zoom = Math.max(0.65, Math.min(3.5, this.zoom));
+    this.turn = Math.max(-0.75, Math.min(0.75, this.turn));
+    const room = Math.max(0.35, (1 - 1 / this.zoom) * 0.5 + 0.25);
+    this.x = Math.max(-room, Math.min(room, this.x));
+    this.y = Math.max(-room, Math.min(room, this.y));
+    return this.value();
+  }
+  nudge(dx, dy, dz = 1, dt = 0) {
+    this.grab = null;
+    this.zoom *= dz;
+    this.x -= dx / this.zoom;
+    this.y -= dy / this.zoom;
+    this.turn += dt;
+    return this.clamp();
+  }
+  see(hands, W, H, now) {
+    if (hands.length < 2) { if (this.last != null && now - this.last > 0.3) this.grab = null; return this.value(); }
+    const [a, b] = [...hands].sort((p, q) => palmOf(p).x - palmOf(q).x), pa = palmOf(a), pb = palmOf(b);
+    const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
+    if (!this.grab || this.last == null || now - this.last > 0.3) {
+      this.grab = { center, span, angle, x: this.x, y: this.y, zoom: this.zoom, turn: this.turn };
+      this.last = now; return this.value();
+    }
+    const dt = Math.max(0.001, now - this.last), g = this.grab, wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
+    const zoom = Math.max(0.65, Math.min(3.5, (g.zoom * span) / g.span)), turn = Math.max(-0.75, Math.min(0.75, g.turn + wrap(angle - g.angle)));
+    const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (center.x - g.center.x) / W / zoom)), ty = Math.max(-room, Math.min(room, g.y - (center.y - g.center.y) / H / zoom));
+    const calm = 1 - Math.exp(-dt * 14);
+    this.x += (tx - this.x) * calm; this.y += (ty - this.y) * calm; this.zoom += (zoom - this.zoom) * calm; this.turn += (turn - this.turn) * calm;
+    this.last = now; return this.value();
+  }
+}
+
 // ---- Finding and following ----
 // Not a hand after all: mostly outside the picture, folded to nothing, or far too big for it.
 export const isHand = (h, W, H) => h.filter((p) => p.x > 0 && p.y > 0 && p.x < W && p.y < H).length > 13 && palmSize(h) > Math.min(W, H) * 0.012 && palmSize(h) < Math.max(W, H) * 0.7;
