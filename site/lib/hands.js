@@ -219,13 +219,14 @@ export class Follow {
   hands(found, now) {
     this.gap = (this.gap || 0) * 0.7 + Math.min(0.4, now - (this.before ?? now)) * 0.3; this.before = now; const hold = Math.max(this.hold, 2.5 * this.gap); // a slow device looks less often
     const left = [...found], next = [];
+    const pair = found.length === 2 && Math.min(palmSize(found[0]), palmSize(found[1])) / Math.max(palmSize(found[0]), palmSize(found[1])) > 0.6;
     for (const t of this.known) {
       const size = palmSize(t.points), reach = size * (2.5 + 6 * (now - t.at)); let best = -1, d = reach;
       left.forEach((h, i) => { const e = far(palmOf(h), palmOf(t.points)); if (e < d) { d = e; best = i; } });
-      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure ||= !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
+      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure ||= pair || !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
       else if (now - t.at < hold) next.push(t);
     }
-    for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: !this.onNeck(palmOf(h)) });
+    for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: pair || !this.onNeck(palmOf(h)) });
     if (next.length > 2) { const keep = new Set([...next].sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2)); this.known = next.filter((t) => keep.has(t)); }
     else this.known = next;
     return this.known.filter((t) => t.sure).map((t) => t.points);

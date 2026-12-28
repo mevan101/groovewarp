@@ -320,15 +320,15 @@ function check() {
 }
 setInterval(check, 700); $('checking').addEventListener('toggle', check);
 function act(now) {
-  if (peace.see(shapes.includes('peace') && state.mode !== 'draw', now)) nextDecade();
-  if (thumb.see(shapes.includes('thumb'), now) && !$('record').disabled && !$('done').open) toggleRecord();
-  const n = found.hands.length;
+  const n = found.hands.length, steering = state.mode === 'window' && n === 2;
+  if (!steering && peace.see(shapes.includes('peace') && state.mode !== 'draw', now)) nextDecade();
+  if (!steering && thumb.see(shapes.includes('thumb'), now) && !$('record').disabled && !$('done').open) toggleRecord();
   if (state.mode === 'hero') {
     if (clench.see(shapes.includes('fist'), now) && !hero.on) { hero.on = true; seenAt = 0; overButtons(); }
     if (release.see(shapes.includes('open') && !shapes.includes('fist'), now) && hero.on) { hero.on = false; seenAt = 0; overButtons(); }
   }
-  // Two hands making a heart send hearts up, unless turned off in Hands settings.
-  if (state.fx.hearts === 'off') heart.reset();
+  // Two hands making a heart send hearts up, unless turned off in Hands settings or steering Time world.
+  if (state.fx.hearts === 'off' || steering) heart.reset();
   else if (heart.see(n === 2 && isHeart(...found.hands), now)) hearts();
   powers.see(state.mode, found.hands, shapes, { u: Math.min(view.width, view.height) / 540, now, W: view.width, H: view.height, colours: hues(now), stick });
 }
@@ -416,8 +416,8 @@ function show(ms) {
   if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
   const worldAt = state.mode === 'window' ? world.see(found.hands, W, H, now) : null;
   const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), world: worldAt, drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
-  // Slow graphics get fewer pictures, which leaves time for following the hands. One slow picture must not hold up the next for long.
-  next = cost > 12 ? ms + cost + Math.min(900, 2 * Math.min(cost, usual)) : 0; usual = cost;
+  // Only pace when CPU submission itself exceeds ~28ms, avoiding a sudden frame-rate cliff.
+  next = cost > 28 ? ms + Math.min(180, cost) : 0; usual = cost;
   pen.setTransform(1, 0, 0, 1, 0, 0);
   pen.drawImage(stage.canvas, 0, 0);
   if (state.mode === 'window' && found.hands.length === 2) { frame = windowOf(...found.hands); fx.edge(pen, frame, o); }
@@ -471,7 +471,7 @@ const audio = () => { ctx ||= new (window.AudioContext || window.webkitAudioCont
 function musicNow(now) {
   if (state.ear) { const t = Math.max(0, ((now - state.ear.beat) * state.ear.bpm) / 60), age = ((t % 1) * 60) / state.ear.bpm; return { beat: Math.floor(t) % 2, pulse: Math.exp(-5 * age) }; }
   if (state.beats && player) {
-    const t = (ctx.currentTime - startedAt) % state.song.duration, b = state.beats; let i = 0, j = b.length;
+    const t = Math.max(0, (ctx.currentTime - startedAt - (ctx.outputLatency || 0))) % state.song.duration, b = state.beats; let i = 0, j = b.length;
     while (i < j) { const m = (i + j) >> 1; if (b[m] <= t) i = m + 1; else j = m; }
     if (i) return { beat: (i - 1) % 2, pulse: Math.exp(-5 * (t - b[i - 1])) };
   }
@@ -482,7 +482,10 @@ let playing = 0;
 async function playSong(get, name, credit) {
   const run = ++playing; audio(); stopPlayer(); state.beats = null; state.track = credit || null; if (credit?.bpm) state.bpm = credit.bpm; say($('songNote'), 'Listening for the beat');
   try {
-    const sound = await ctx.decodeAudioData(await get());
+    const raw = await get();
+    if (run !== playing) return;
+    const sound = await ctx.decodeAudioData(raw);
+    if (run !== playing) return;
     const off = new OfflineAudioContext(1, Math.floor(Math.min(600, sound.duration) * RATE), RATE), s = off.createBufferSource(); s.buffer = sound; s.connect(off.destination); s.start();
     const { bpm, beats } = findBeats((await off.startRendering()).getChannelData(0));
     if (run !== playing) return;
@@ -503,7 +506,7 @@ $('song').onchange = (e) => { const file = e.target.files[0]; e.target.value = '
 const quiet = () => { playing++; stopPlayer(); state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
 hits = hitPicker($('from-hit'), {
   year: 1979, live: true,
-  onPick(h) { state.ear = null; if (!h) return; quiet(); if (h.bpm) state.bpm = h.bpm; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
+  onPick(h) { state.ear = null; if (!h) return; quiet(); state.bpm = h.bpm || 110; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
   onBeat(x) { if (player) quiet(); state.ear = { bpm: x.bpm, beat: x.beat }; state.bpm = x.bpm; },
   onQuiet() { state.ear = null; },
   onFree(t) { document.querySelector('[name=source][value=track]').click(); $('track').value = t.id; $('track').onchange(); },

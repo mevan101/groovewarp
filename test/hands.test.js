@@ -234,3 +234,15 @@ test('WorldView pans, zooms, tilts with two hands, survives swaps, and resets cl
   w.reset();
   assert.deepEqual(w.value(), [0, 0, 1, 0]);
 });
+
+test('Follow keeps two similar-sized fists held still under the chin', async () => {
+  const { Follow } = await import('../site/lib/hands.js');
+  const f = new Follow();
+  const face = Array.from({ length: 468 }, () => ({ x: 640, y: 260, z: 0 }));
+  face[10] = { x: 640, y: 180, z: 0 };
+  face[152] = { x: 640, y: 340, z: 0 };
+  f.face(face, 0);
+  const fistAt = (x, y) => Array.from({ length: 21 }, (_, i) => ({ x: x + (i === 5 ? -22 : i === 17 ? 22 : 0), y: y + (i === 0 ? 35 : -5), z: 0 }));
+  const seen = f.hands([fistAt(610, 390), fistAt(670, 390)], 0.1);
+  assert.equal(seen.length, 2, 'two fists near the neck should not be rejected as neck creases');
+});
