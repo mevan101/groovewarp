@@ -252,8 +252,8 @@ void main() {
     c += (rnd(cell + floor(time * 24.) * 17.3) - .5) * grain * 1.25 * (.55 + .45 * (1. - y)) * (1. - .4 * who);
     if (lines > 0.) {
       float roll = fract(uv.y * .9 + time * .11), band = smoothstep(.0, .03, roll) * smoothstep(.09, .03, roll);
-      if (band > .01 && lines > .08) c = mix(c, tap(warp(uv + vec2(.006 * band * sin(time * 90.), 0.), zoom)).rgb, .45);
-      c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit))); c += lines * .22 * band;
+      c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit)));
+      c += lines * band * (.2 + .24 * (rnd(vec2(floor(uv.x * 90.), floor(uv.y * size.y / 2.) + floor(time * 30.))) - .5));
     }
     if (extra == 6) { // scratches, hairs and dust, new ones twelve times a second
       float k = floor(time * 12.);
