@@ -144,7 +144,7 @@ async function dressUp() {
 // Puts them on whoever is in the picture that was just handed to the stage.
 function putOn(picture) {
   const { face, hands, mask } = found, cloth = stage.tailor && worn.find(isCloth), now = performance.now() / 1000;
-  if (!worn.length || !stage.dresser || (!face && !bodies.known.length)) { light = null; return; }
+  if ((state.mode === 'hero' && (hero.on || hero.power > 0)) || !worn.length || !stage.dresser || (!face && !bodies.known.length)) { light = null; return; }
   if (face) light = softly(light, lightOn(picture, face, picture.width, picture.height));
   // Clothes hang from where the neck is, which only has to be worked out once for each look.
   if (cloth && mask?.worn && fitted?.found !== found) {
@@ -323,8 +323,8 @@ function act(now) {
   if (state.mode === 'window' && door.see(found.hands, view.width, view.height, now)) stepped(now);
   const n = found.hands.length, all = (s) => n > 0 && shapes.every((x) => x === s);
   if (state.mode === 'hero') {
-    if (clench.see(all('fist') && (n === 2 || !hero.on), now) && !hero.on) { hero.on = true; overButtons(); }
-    if (release.see(all('open') && (n === 2 || n === 1), now) && hero.on) { hero.on = false; overButtons(); }
+    if (clench.see(all('fist') && (n === 2 || !hero.on), now) && !hero.on) { hero.on = true; seenAt = 0; overButtons(); }
+    if (release.see(all('open') && (n === 2 || n === 1), now) && hero.on) { hero.on = false; seenAt = 0; overButtons(); }
   }
   // Two hands making a heart send hearts up, unless turned off in Hands settings.
   if (state.fx.hearts === 'off') heart.reset();
@@ -336,7 +336,7 @@ function stepped(now) { if (door.open) state.title = { at: now }; overButtons();
 function step() {
   if (!track || !looping) return; const now = performance.now() / 1000;
   if (state.mode === 'window') { door.set(!door.open, now); stepped(now); }
-  if (state.mode === 'hero') { hero.on = !hero.on; overButtons(); }
+  if (state.mode === 'hero') { hero.on = !hero.on; seenAt = 0; overButtons(); }
 }
 function hearts() {
   const p = middle(...found.hands.flatMap((h) => [h[4], h[8]])), u = Math.min(view.width, view.height) / 540;
