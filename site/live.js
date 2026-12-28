@@ -415,7 +415,7 @@ function show(ms) {
   if (!cut && !late) film(layer);
   if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
   const worldAt = state.mode === 'window' ? world.see(found.hands, W, H, now) : null;
-  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut && state.mode !== 'window' ? roomNow(dt, now) : null, hero: heroNow(dt), world: worldAt, drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
+  const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), world: worldAt, drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
   // Only pace when CPU submission itself exceeds ~28ms, avoiding a sudden frame-rate cliff.
   next = cost > 28 ? ms + Math.min(180, cost) : 0; usual = cost;
   pen.setTransform(1, 0, 0, 1, 0, 0);
