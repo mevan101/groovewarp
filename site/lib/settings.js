@@ -38,7 +38,7 @@ export const GROUPS = {
     pick('wordsAt', 'Where', 'low', { low: 'Bottom', middle: 'Middle', top: 'Top' }), colour('wordsColour', 'Colour', '#ffe14d'), range('wordsSize', 'Size', 100, 60, 200),
   ],
   // These five are for the live camera.
-  hero: [pick('hero', 'What you turn into', 'scene', { scene: 'Suits the place', rock: 'Rock giant', ice: 'Ice', gold: 'Gold statue', light: 'Made of light', stars: 'Night sky' })],
+  hero: [pick('hero', 'What you turn into', 'scene', { scene: 'Suits the place', rock: 'Rock giant', ice: 'Ice', gold: 'Gold statue', light: 'Made of light', stars: 'Night sky', suit: 'Comic suit' })],
   mine: [pick('way', 'Your surroundings', 'mine', { mine: 'My own room changes', new: 'A new room behind me' }), range('change', 'How much my room changes', 100, 20, 100)],
   you: [range('reach', 'How much of you to keep', 60, 0, 100), range('sharp', 'Keep me sharp', 100, 0, 100)],
   hands: [
