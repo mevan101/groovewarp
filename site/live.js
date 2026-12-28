@@ -180,7 +180,7 @@ const getTracker = () => (getting ||= startTracker((k) => { loaded = k; hint(); 
 }).catch((e) => { getting = null; throw e; }));
 if (!navigator.connection?.saveData && navigator.connection?.type !== 'cellular') setTimeout(() => getTracker().catch(() => {}), 200);
 function syncSize() {
-  if (!video.videoWidth || !video.videoHeight) return false;
+  if (recorder || !video.videoWidth || !video.videoHeight) return false;
   const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
   if (cam.width === size[0] && cam.height === size[1] && stage?.canvas.width === size[0] && stage?.canvas.height === size[1]) return false;
   for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
