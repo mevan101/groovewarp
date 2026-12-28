@@ -317,7 +317,7 @@ async function watch() {
     // Wait for a newly presented video frame without stalling live MediaStreams whose currentTime can freeze.
     if (video.requestVideoFrameCallback) {
       const fno = await waitFrame();
-      if (fno >= 0 && fno === lastFrame && !video.srcObject) continue;
+      if (!video.srcObject && ((fno >= 0 && fno === lastFrame) || video.currentTime === lastTime)) continue;
       if (fno >= 0) lastFrame = fno;
     } else if (!video.srcObject && video.currentTime === lastTime) {
       await new Promise((r) => requestAnimationFrame(r));
