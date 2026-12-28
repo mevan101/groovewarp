@@ -14,7 +14,7 @@ void main() { vec4 n = texture(now, vec2(uv.x, 1. - uv.y)); o = vec4(mix(vec2(n.
 // Positions are measured from the top left, in parts of the picture.
 const PLACE = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D frame, mask, place0, place1, title, plate; uniform float bare, glued; uniform vec4 box; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
+uniform sampler2D frame, mask, place0, place1, title, plate; uniform float bare, glued; uniform vec4 box, world; uniform vec3 cam, glowColour, shot; uniform vec2 size, frameSize, tone;
 uniform vec4 heroAt; uniform int heroKind; uniform float hero, time; uniform float cut, pulse, swap, light, shadow, softness, roomLight, glow, line, sticker, copies, behind, firm, worn, feet, shine; uniform bool cover;
 vec2 inBox(vec2 q) { return (q - box.xy) / box.zw; }
 float inside(vec2 q) { vec2 e = step(vec2(0.), q) * step(q, vec2(1.)); return e.x * e.y; }
@@ -23,7 +23,8 @@ vec3 pic(vec2 q, float lod) { return textureLod(frame, q, lod).rgb; }
 float hat(vec2 q, float lod) { return worn > 0. ? textureLod(frame, q, lod).a * inside(q) : 0.; }
 float body(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod > 0. ? lod + 1. : 0.).r * inside(q); }
 float soft(vec2 q, float lod) { return max(body(q, lod), hat(q, lod > 0. ? lod + 2. : 0.)); }
-vec3 room(vec2 q, float lod) { return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
+vec2 worldAt(vec2 q) { float asp = size.x / size.y, s = sin(world.w), c = cos(world.w); vec2 p = mat2(c, -s, s, c) * ((q - .5) * vec2(asp, 1.) / world.z); if (world == vec4(0., 0., 1., 0.)) return q; p = p / vec2(asp, 1.) + .5 + world.xy; return 1. - abs(1. - mod(p, 2.)); } // past its edge the place goes on mirrored
+vec3 room(vec2 q, float lod) { q = worldAt(q); return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
 float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 12; i++) { float a = float(i) * .5236; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 12.; }
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
@@ -31,20 +32,59 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 vec2 plates(vec2 p) { vec2 id = floor(p); float a = 9., b = 9., n = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = id + vec2(x, y); float d = length(c + .15 + .7 * vec2(rnd(c), rnd(c + 7.7)) - p); if (d < a) { b = a; a = d; n = rnd(c + 3.3); } else if (d < b) b = d; } return vec2(b - a, n); }
 // Turns whoever is there into something else. The pattern is fixed to the head, so it moves and grows with the body.
 vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
-  float s = sin(-heroAt.w), k = cos(-heroAt.w); vec2 p = mat2(k, s, -s, k) * ((q - heroAt.xy) * vec2(size.x / size.y, 1.)) / heroAt.z; float y = dot(me, vec3(.299, .587, .114)), front = hero * 1.3 - length(p - vec2(0., 1.1)) / 6.5 - noise(p * 2.6) * .16; if (front <= 0.) return me;
-  float full = smoothstep(0., .05, front), hot = (1. - smoothstep(.0, .11, front)) * step(hero, .995); vec3 c;
-  if (heroKind == 1) { // stone with something glowing under it
-    vec2 big = plates(p * 2.1 + .35 * vec2(noise(p * 3.), noise(p * 3. + 9.))), few = plates(p * 6.3); float h = min(big.x * 1.6, .5) + min(few.x, .2) * .5 + noise(p * 22.) * .07, bump = clamp((dFdx(h) + dFdy(h)) * size.y * heroAt.z * .055, -.5, .7);
-    float t = smoothstep(.04, .8, y); c = mix(vec3(.25, .22, .2), vec3(.74, .67, .6), t) * (.72 + .45 * big.y) * (.78 + .44 * noise(p * 30.)) * (1. + bump); float gapB = smoothstep(.0, .085, big.x), gapS = smoothstep(.0, .05, few.x);
-    c *= mix(.35, 1., gapB) * mix(.72, 1., gapS); c += vec3(1., .33, .05) * (1. - smoothstep(.0, .075, big.x)) * (.75 + 1.1 * pulse + .35 * sin(time * 2.2 + big.y * 9.)) + vec3(1., .75, .3) * (1. - smoothstep(.0, .022, big.x)) * .8;
-  } else if (heroKind == 2) { // ice
-    vec2 big = plates(p * 1.7 + noise(p * 2.) * .5); float t = smoothstep(.02, .75, y + (big.y - .5) * .22); c = mix(vec3(.05, .2, .42), vec3(.55, .85, 1.), t); c = mix(c, vec3(1.), smoothstep(.62, 1., t) * .8); c += (1. - smoothstep(.0, .03, big.x)) * vec3(.75, .93, 1.) * .7; c += step(.985, rnd(floor(p * 46.) + floor(time * 3.))) * .8; c += vec3(.4, .8, 1.) * pulse * .12;
-  } else if (heroKind == 3) { // gold
-    float t = clamp(sqrt(y) * .92 + .06 + .09 * sin(p.y * 5. + y * 14. + time * .7), 0., 1.); c = mix(vec3(.13, .055, .01), vec3(.86, .52, .1), smoothstep(.05, .5, t)); c = mix(c, vec3(1., .9, .55), smoothstep(.5, .82, t)); c = mix(c, vec3(1., .99, .93), smoothstep(.84, 1., t)); c += vec3(1., .8, .4) * pulse * .1 * t;
-  } else if (heroKind == 4) { // a picture made of light
-    float band = .72 + .28 * sin(q.y * size.y * 1.1 / max(1., size.y / 540.)), roll = smoothstep(.06, .0, abs(fract(q.y * .8 - time * .22) - .5)); c = glowColour * (.16 + 1.35 * smoothstep(.0, .8, y)) * band + glowColour * roll * .5 + vec3(1.) * smoothstep(.62, 1., y) * .35; c = mix(bg, c, .82 - .12 * sin(time * 23.) * sin(time * 7.)) + glowColour * (1. - smoothstep(.55, 1., m)) * .9;
-  } else { // the night sky
-    vec2 a = q * vec2(size.x / size.y, 1.); float n = noise(a * 3. + time * .05) * .6 + noise(a * 7. - time * .07) * .4, t = smoothstep(.1, .8, y); c = mix(vec3(.02, .02, .09), vec3(.42, .1, .6), smoothstep(.35, .75, n)) + vec3(.05, .35, .6) * smoothstep(.5, .85, noise(a * 4. + 5.)); for (int i = 0; i < 2; i++) { vec2 g = a * (26. + 24. * float(i)), id = floor(g); float r = rnd(id + float(i) * 9.); c += step(.86, r) * smoothstep(.28, .0, length(fract(g) - .5)) * (.55 + .45 * sin(time * (1. + 3. * r) + r * 40.)); } c += vec3(.5, .55, 1.) * t * t * .55 + vec3(.6, .5, 1.) * (1. - smoothstep(.5, 1., m)) * .7;
+  float s = sin(-heroAt.w), k = cos(-heroAt.w); vec2 p = mat2(k, s, -s, k) * ((q - heroAt.xy) * vec2(size.x / size.y, 1.)) / max(.16, heroAt.z); float y = dot(me, vec3(.299, .587, .114)), front = hero * 1.75 - length(p - vec2(0., 1.1)) / 9.5 - noise(p * 2.6) * .16; if (hero < .995 && front <= 0.) return me;
+  float full = hero >= .995 ? 1. : smoothstep(0., .05, front), hot = (1. - smoothstep(.0, .11, front)) * step(hero, .995); vec3 c;
+  vec3 N = normalize(vec3(-dFdx(y) * 24., -dFdy(y) * 24., 1.)); float fres = pow(1. - smoothstep(.42, .98, m), 1.6);
+  if (heroKind == 1) { // volcanic basalt stone with glowing magma fissures
+    vec2 big = plates(p * 2.1 + .35 * vec2(noise(p * 3.), noise(p * 3. + 9.))), few = plates(p * 6.3);
+    float fbm = noise(p * 14.) * .6 + noise(p * 32.) * .4, h = min(big.x * 1.6, .5) + min(few.x, .2) * .45 + fbm * .1;
+    vec3 rockN = normalize(vec3(-dFdx(h) * size.y * heroAt.z * .09, -dFdy(h) * size.y * heroAt.z * .09, 1.));
+    float diff = clamp(dot(rockN, normalize(vec3(-.35, -.5, .8))), .25, 1.35), spec = pow(max(0., dot(rockN, normalize(vec3(.2, -.4, .9)))), 14.) * .22;
+    float t = smoothstep(.04, .82, y); c = mix(vec3(.16, .14, .13), vec3(.62, .56, .5), t) * (.7 + .42 * big.y) * (.76 + .48 * fbm) * diff + vec3(.75, .68, .62) * spec;
+    float gapB = smoothstep(.0, .09, big.x), gapS = smoothstep(.0, .05, few.x), heat = .78 + 1.15 * pulse + .35 * sin(time * 2.4 + big.y * 9.);
+    c *= mix(.28, 1., gapB) * mix(.7, 1., gapS);
+    c += vec3(.95, .24, .03) * (1. - smoothstep(.0, .085, big.x)) * heat + vec3(1., .62, .12) * (1. - smoothstep(.0, .042, big.x)) * heat + vec3(1., .92, .65) * (1. - smoothstep(.0, .018, big.x)) * .95;
+    c += vec3(1., .38, .08) * fres * .35;
+  } else if (heroKind == 2) { // translucent glacial crystal with subsurface scatter & Fresnel rim
+    vec2 big = plates(p * 1.7 + noise(p * 2.) * .45), fine = plates(p * 5.2);
+    float t = smoothstep(.02, .78, y + (big.y - .5) * .22);
+    vec3 deep = mix(vec3(.03, .16, .38), vec3(.14, .52, .78), t), sss = vec3(.22, .78, .96) * smoothstep(.18, .72, y) * .32;
+    float spec = pow(max(0., dot(N, normalize(vec3(-.3, -.5, .82)))), 22.) * .85;
+    c = mix(deep, vec3(.72, .93, 1.), smoothstep(.35, .92, t)) + sss + vec3(1.) * spec;
+    c += (1. - smoothstep(.0, .032, big.x)) * vec3(.8, .96, 1.) * .75 + (1. - smoothstep(.0, .022, fine.x)) * vec3(.55, .85, 1.) * .25;
+    c += step(.986, rnd(floor(p * 48.) + floor(time * 3.))) * .9 + vec3(.65, .92, 1.) * fres * .85 + vec3(.4, .8, 1.) * pulse * .14;
+  } else if (heroKind == 3) { // physically-inspired metallic gold reflecting the live room
+    vec2 rq = clamp(q + N.xy * .04, 0., 1.); vec3 env = cut > 0. ? room(rq, 5.) : pic(rq, 5.); float envL = dot(env, vec3(.299, .587, .114));
+    float spec = pow(max(0., dot(N, normalize(vec3(-.25, -.45, .85)))), 18.), t = clamp(sqrt(y) * .92 + .06 + .09 * sin(p.y * 5. + y * 14. + time * .7), 0., 1.);
+    vec3 gold = mix(vec3(.13, .055, .01), vec3(.86, .52, .1), smoothstep(.05, .5, t)); gold = mix(gold, vec3(1., .9, .55), smoothstep(.5, .82, t)); gold = mix(gold, vec3(1., .99, .93), smoothstep(.84, 1., t));
+    c = mix(gold, gold * (.7 + env * 1.1), .3) + vec3(1., .94, .72) * (spec * .12 + fres * (.35 + .35 * envL)) + vec3(1., .8, .4) * pulse * .12 * t;
+  } else if (heroKind == 4) { // volumetric chromatic hologram
+    float scan = .74 + .26 * sin(q.y * size.y * 1.15 / max(1., size.y / 540.)), roll = smoothstep(.06, .0, abs(fract(q.y * .85 - time * .25) - .5));
+    float jitter = step(.96, rnd(vec2(floor(q.y * 28.), floor(time * 14.)))) * .006;
+    float yR = dot(pic(clamp(q + vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
+    float yB = dot(pic(clamp(q - vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
+    vec3 holo = vec3(glowColour.r * (.16 + 1.35 * smoothstep(.0, .8, yR)), glowColour.g * (.16 + 1.35 * smoothstep(.0, .8, y)), glowColour.b * (.16 + 1.35 * smoothstep(.0, .8, yB)));
+    c = holo * scan + glowColour * roll * .55 + vec3(1.) * smoothstep(.62, 1., y) * .38;
+    c = mix(bg, c, .84 - .1 * sin(time * 23.) * sin(time * 7.)) + glowColour * fres * 1.05;
+  } else if (heroKind == 6) { // our own comic suit in teal and yellow: a fine weave, panel seams, halftone shadows & ink rim
+    vec2 g = p * vec2(18., 21.); vec2 h1 = fract(g) - .5, h2 = fract(g + .5) - .5;
+    float hexD = min(length(h1), length(h2)), weave = .88 + .18 * smoothstep(.34, .46, hexD);
+    float seam = smoothstep(.045, .012, abs(abs(p.x) - (.38 + max(0., p.y - .3) * .22))) + smoothstep(.05, .012, abs(p.y - .55 - abs(p.x) * .28));
+    bool accent = abs(p.x) > .42 + max(0., p.y - .3) * .22 || p.y < .52 + abs(p.x) * .28;
+    vec3 base = accent ? vec3(1., .74, .16) : vec3(.04, .42, .4);
+    float shade = smoothstep(.08, .85, y), toon = (floor(shade * 3.5 + .25) + .35) / 3.85;
+    mat2 rot = mat2(.8, .6, -.6, .8); float dotH = length(fract(rot * q * size / 7.) - .5), rDot = sqrt(clamp(.7 - shade * 1.1, 0., .6)) * .55;
+    c = base * (.45 + .85 * toon) * weave;
+    c = mix(c, c * .52, smoothstep(rDot + .08, rDot - .08, dotH) * step(.02, rDot) * .7);
+    c = mix(c, vec3(.06, .06, .1), clamp(seam, 0., 1.) * .85);
+    c += vec3(1., .96, .9) * pow(max(0., dot(N, normalize(vec3(-.3, -.4, .85)))), 12.) * .45;
+    c = mix(c, glowColour * 1.15, fres * (.65 + .35 * pulse));
+  } else { // deep-space nebula with parallax stars & aurora rim
+    vec2 a = q * vec2(size.x / size.y, 1.), w = vec2(noise(a * 2.5 + time * .04), noise(a * 2.5 - time * .03 + 4.1));
+    float n = noise(a * 3.2 + w * 1.2 + time * .05) * .6 + noise(a * 7.5 - w * .8 - time * .06) * .4, t = smoothstep(.1, .82, y);
+    c = mix(vec3(.02, .02, .08), vec3(.46, .1, .64), smoothstep(.32, .74, n)) + vec3(.05, .42, .68) * smoothstep(.48, .86, noise(a * 4.2 + w + 5.));
+    for (int i = 0; i < 2; i++) { vec2 g = a * (26. + 26. * float(i)), id = floor(g), fv = fract(g) - .5; float r = rnd(id + float(i) * 9.); float tw = .55 + .45 * sin(time * (1.2 + 3.2 * r) + r * 40.); float star = smoothstep(.26, .0, length(fv)) + smoothstep(.04, .0, abs(fv.x)) * smoothstep(.28, .0, abs(fv.y)) * .45 + smoothstep(.04, .0, abs(fv.y)) * smoothstep(.28, .0, abs(fv.x)) * .45; c += step(.86, r) * star * tw; }
+    c += vec3(.52, .58, 1.) * t * t * .55 + vec3(.62, .48, 1.) * fres * .8;
   }
   return mix(me, c, full) + vec3(1., .55, .15) * hot * (heroKind == 1 || heroKind == 3 ? 1.2 : 0.) + vec3(.5, .8, 1.) * hot * (heroKind == 1 || heroKind == 3 ? 0. : 1.);
 }
@@ -105,14 +145,14 @@ void main() {
     }
     if (hat(f, 0.) < .5) me = clamp((me - tone.x) * tone.y, 0., 1.);
     if (hero > 0.) me = changed(me, bg, q, m);
-    // The room lights the people: its colour, how bright it is, and a rim from each side.
-    vec3 all = room(vec2(q.x, .4), 7.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
+    // The room lights the people from 4 directions: ambient tint, side rim lamps, and floor bounce light.
+    vec3 all = room(vec2(q.x, .38), 7.), floorB = room(vec2(q.x, .88), 6.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
     float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
-    me *= mix(vec3(1.), mix(vec3(1.), tint, .32) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .3 * light);
-    vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
-    float night = 1. - .85 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
-    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.7 * m + all * edge * .35) * night * light;
-    me = mix(me, room(b, 4.) * roomLight, edge * .22 * light);
+    me *= mix(vec3(1.), mix(vec3(1.), tint, .34) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .28 * light);
+    vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), up = soft(f - vec2(0., px.y), 1.5) - soft(f + vec2(0., px.y), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
+    float night = 1. - .82 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
+    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.75 * m + floorB * max(up, 0.) * .75 * m + all * edge * .36) * night * light;
+    me = mix(me, room(b, 4.) * roomLight, edge * .24 * light);
     c = mix(bg, me, m); }
   } else {
     float s = inside(f);
@@ -120,7 +160,13 @@ void main() {
       vec2 k = size / frameSize; float z = max(k.x, k.y); vec2 b = (q - .5) * k / z + .5; vec3 a = vec3(0.);
       for (int i = 0; i < 12; i++) { float t = float(i) * 2.4; a += pic(b + vec2(cos(t), sin(t)) * .012 * sqrt(float(i)), 4.); }
       c = a / 12. * .72;
-    } else c = pic(f, 0.);
+    } else {
+      c = pic(f, 0.);
+      if (hero > 0.) {
+        float e = .06 + softness * .2, m = soft(f, 5.) < .004 ? 0. : max(smoothstep(firm - e, firm + e, person(f)), hat(f, 0.));
+        if (m > .003) { c = mix(c, changed(c, c, q, m), m); who = m; }
+      }
+    }
   }
   o = vec4(c, who);
 }`;
@@ -156,14 +202,22 @@ vec4 air(vec2 q, float who) {
     float L = float(i), g = 7. + L * 3.5; vec2 u = p * g; u.y += time * (2.4 + L * .7); u.x += sin(time * .8 + L * 2.) * .5; vec2 id = floor(u); float h = rnd(id + L * 17.); if (h > n * .6) continue;
     vec2 f = fract(u) - .5 - (vec2(rnd(id + 3.1), rnd(id + 5.7)) - .5) * .5; float t = time * (2. + 4. * h) + h * 40., s = sin(t), k = cos(t); f = mat2(k, s, -s, k) * f; f.y /= max(.18, abs(sin(t * 1.7)));
     float w = step(abs(f.x), .15) * step(abs(f.y), .1) * (i > 1 ? 1. - who : 1.); c = mix(c, party(rnd(id + 9.)) * (.6 + .5 * abs(sin(t))), w); a = max(a, w);
-  } else if (extra == 2) for (int i = 0; i < 3; i++) { // soft round lights
-    float L = float(i), g = 2.6 + L * 1.5; vec2 u = p * g + vec2(sin(time * .13 + L) * .8, -time * (.1 + .05 * L)); vec2 id = floor(u); float h = rnd(id + L * 11.); if (h > n) continue;
-    vec2 f = fract(u) - .5 - (vec2(rnd(id + 1.7), rnd(id + 4.2)) - .5) * .4; float r = .16 + .13 * rnd(id + 8.), d = length(f), w = smoothstep(r, r - .05, d) * (.55 + .45 * smoothstep(r - .09, r, d)) * (.5 + .5 * sin(time * (.6 + h) + h * 30.)); w *= i > 0 ? 1. - who : .6; c += party(h * 3. + .1) * w * .5;
+  } else if (extra == 2) for (int i = 0; i < 3; i++) { // optical lens bokeh with bright aperture rim
+    float L = float(i), g = 2.5 + L * 1.6; vec2 u = p * g + vec2(sin(time * .14 + L) * .85, -time * (.11 + .05 * L)); vec2 id = floor(u); float h = rnd(id + L * 11.); if (h > n) continue;
+    vec2 f = fract(u) - .5 - (vec2(rnd(id + 1.7), rnd(id + 4.2)) - .5) * .42; float r = .17 + .13 * rnd(id + 8.), d = length(f);
+    float disc = smoothstep(r, r - .04, d), rim = smoothstep(r - .07, r - .015, d) * disc;
+    float w = (disc * .48 + rim * .65) * (.55 + .45 * sin(time * (.65 + h) + h * 30.)) * (i > 0 ? 1. - who : .65);
+    c += party(h * 3. + .1) * w * .58;
   } else if (extra == 3) { float s = cloud(vec2(p.x * 2.2 - time * .16, p.y * 3. - time * .07)) * cloud(vec2(p.x * 3. + time * .11, p.y * 2.4)); s = smoothstep(.12, .5, s) * (.35 + .8 * smoothstep(.75, .0, q.y)) * n * 1.25 * (1. - .55 * who); return vec4(texture(scene, vec2(.5, .6)).rgb * .4 + textureLod(scene, uv, 0.).rgb * .3 + .22, min(.85, s)); }
   else if (extra == 4) for (int i = 0; i < 3; i++) { // sparkles
     float L = float(i), g = 6. + L * 4.; vec2 u = p * g; vec2 id = floor(u); float h = rnd(id + L * 13. + floor(time * .7 + rnd(id) * 5.) * 3.); if (h > n * .5) continue;
     vec2 f = abs(fract(u) - .5 - (vec2(rnd(id + 2.), rnd(id + 6.)) - .5) * .6); float t = fract(time * .7 + rnd(id) * 5.), k = sin(t * 3.1416), w = k * (.012 / (f.x * f.y * 40. + .012)) * smoothstep(.36 * k, 0., length(f)); c += vec3(1., .95, .82) * w;
-  } else if (extra == 5) { float d = length((q - vec2(1.05 + .1 * sin(time * .5), .3 + .4 * sin(time * .23))) * vec2(1.3, .8)), e = length((q - vec2(-.08 + .12 * sin(time * .37), .75 + .2 * cos(time * .31))) * vec2(1.4, .9)); c = (vec3(1., .42, .1) * smoothstep(.75, .0, d) * (.7 + .3 * sin(time * 1.3)) + vec3(1., .15, .35) * smoothstep(.6, .0, e) * (.6 + .4 * sin(time * .9 + 2.))) * n * 1.3; }
+  } else if (extra == 5) { // multi-band anamorphic film light leaks
+    float d = length((q - vec2(1.04 + .1 * sin(time * .5), .3 + .38 * sin(time * .23))) * vec2(1.3, .78));
+    float e = length((q - vec2(-.07 + .12 * sin(time * .37), .74 + .2 * cos(time * .31))) * vec2(1.35, .88));
+    float streak = exp(-abs(q.y - (.32 + .18 * sin(time * .41))) * 14.) * smoothstep(.9, .0, abs(q.x - .55));
+    c = (vec3(1., .46, .12) * smoothstep(.78, .0, d) * (.72 + .28 * sin(time * 1.3)) + vec3(1., .16, .38) * smoothstep(.64, .0, e) * (.62 + .38 * sin(time * .9 + 2.)) + vec3(.35, .75, 1.) * streak * .28) * n * 1.3;
+  }
   else if (extra == 7) for (int i = 0; i < 3; i++) { float L = float(i), g = 26. + L * 16.; vec2 u = vec2(p.x + p.y * .12, p.y) * vec2(g, 2.2 + L); u.y += time * (5.5 + L * 1.6) + rnd(vec2(floor(u.x), L)) * 9.; vec2 id = floor(u), f = fract(u); float w = step(rnd(id + L), n * .6) * smoothstep(.16, .0, abs(f.x - .5)) * smoothstep(0., .5, f.y) * smoothstep(1., .85, f.y); c += vec3(.72, .8, .95) * w * .34 * (i > 0 ? 1. - who : 1.); }
   else if (extra == 8) for (int i = 0; i < 5; i++) { float L = float(i), g = 5. + L * 3.4; vec2 u = p * g; u.y += time * (1. + .22 * L); u.x += sin(time * .6 + L * 1.7 + u.y * .4) * .5; vec2 id = floor(u); if (rnd(id + L * 7.) > n * .9) continue; float d = length(fract(u) - .5 - (vec2(rnd(id + 1.), rnd(id + 2.)) - .5) * .6); c += vec3(.95, .97, 1.) * smoothstep(.13, .02, d) * .85 * (i > 1 ? 1. - who : 1.); }
   return a > 0. ? vec4(c, a) : vec4(c, -1.);
@@ -187,6 +241,8 @@ void main() {
     if (blur != 0. && smear <= .01 && drawn == 0) {
       vec3 b = vec3(0.); for (int i = 0; i < 8; i++) { float a = float(i) * .7854; b += tap(warp(uv + vec2(cos(a), sin(a)) * px * abs(blur) * 1.7, zoom)).rgb; }
       b /= 8.; c = blur > 0. ? mix(c, b, min(1., .62 * blur + .2) * (1. - sharp * who)) : c + (c - b) * -blur;
+      // Subtle warm optical halation around bright highlights on colour film looks.
+      if (blur > .25 && mono < .5) { float hi = smoothstep(.68, 1., dot(b, vec3(.299, .587, .114))); c += vec3(1., .36, .14) * hi * min(.14, blur * .14); }
     }
     if (extra > 0 && extra != 6) { vec4 e = air(uv, who); c = e.a >= 0. ? mix(c, e.rgb, e.a) : 1. - (1. - clamp(c, 0., 1.)) * (1. - clamp(e.rgb, 0., 1.)); }
     float y = dot(c, vec3(.299, .587, .114));
@@ -198,7 +254,11 @@ void main() {
     c = lift + c * (top - lift);
     vec2 cell = floor(uv * size / max(1., 1.6 * unit));
     c += (rnd(cell + floor(time * 24.) * 17.3) - .5) * grain * 1.25 * (.55 + .45 * (1. - y)) * (1. - .4 * who);
-    if (lines > 0.) { c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit))); float roll = fract(uv.y * .9 + time * .11); c += lines * .22 * smoothstep(.0, .03, roll) * smoothstep(.09, .03, roll); }
+    if (lines > 0.) {
+      float roll = fract(uv.y * .9 + time * .11), band = smoothstep(.0, .03, roll) * smoothstep(.09, .03, roll);
+      c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit)));
+      c += lines * band * (.2 + .24 * (rnd(vec2(floor(uv.x * 90.), floor(uv.y * size.y / 2.) + floor(time * 30.))) - .5));
+    }
     if (extra == 6) { // scratches, hairs and dust, new ones twelve times a second
       float k = floor(time * 12.);
       for (int i = 0; i < 4; i++) { float L = float(i), x = rnd(vec2(floor(time * (.7 + L * .4)), L)) + (rnd(vec2(k, L)) - .5) * .006; if (rnd(vec2(k, L + 9.)) < extraPower * .85) c += (L < 2. ? .3 : -.24) * smoothstep(.0018, .0, abs(uv.x - x)) * (.4 + .6 * noise(vec2(uv.y * 9., k))); }
@@ -347,7 +407,7 @@ export class Stage {
   // fx: the visitor's settings. look: the scene's film look, or null to leave the picture as it was filmed.
   // shot: { zoom, from, to } brings the camera closer (see framing in lib/plan.js). feet: how far down the clip people's
   // feet are, or 0 when they can't be seen. bare: without the clothes of the time. tone: [black, strength], which takes the haze out of a pale clip.
-  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, titleAge = 9, behind = false, border = false, words = false, wordsPop = 1, white = 0, time = 0, since = null, count = 0, shot = null, feet = 0, tone = [0, 1], firm = 0.55, sharp = 0, bare = false, room = null, hero = null, drawn = 0 }, to = null) {
+  draw({ frameSize, box, cut = 0, beat = 0, pulse = 0, fx = DEFAULTS, look = null, title = 0, titleAge = 9, behind = false, border = false, words = false, wordsPop = 1, white = 0, time = 0, since = null, count = 0, shot = null, feet = 0, tone = [0, 1], firm = 0.55, sharp = 0, bare = false, room = null, hero = null, world = null, drawn = 0 }, to = null) {
     const W = this.canvas.width, H = this.canvas.height, m = look ? motion(fx, { time, pulse, beat, since, cut: count }) : motion(DEFAULTS, { time: 0, pulse: 0, beat: 0 });
     const back = cut && behind, glued = !!room?.glued; // glued: the changed room lies exactly over the clip, wherever that goes
     if (room) m.cam = [0, 0, 1]; // the visitor's own room moves with the camera, so nothing is added
@@ -359,9 +419,9 @@ export class Stage {
       if (!cut || glued) { if (w >= W) x = Math.min(0, Math.max(W - w, x)); if (h >= H) y = Math.min(0, Math.max(H - h, y)); }
     }
     const soft = cut && fx.blur > 2 && (!room || room.whole) ? this.lens(Math.min(100, fx.blur * (shot ? 1 + (shot.zoom - 1) * 0.8 : 1)), W, H) : [this.t.place0, this.t.place1];
-    const [place0, place1] = room ? [0, 1].fill(this.makeover.draw(room, { frame: this.t.frame, mask: this.masks[0].tex, places: soft, swap: lightsAt(beat, pulse, fx.swap / 100), pulse: pulse * (fx.swap / 100), W: glued ? frameSize[0] : W, H: glued ? frameSize[1] : H })) : soft, pop = titleAge < 0.35 ? 1 + 0.3 * (1 - titleAge / 0.35) ** 3 : 1 + 0.025 * pulse;
+    const [place0, place1] = room ? [0, 1].fill(this.makeover.draw(room, { frame: this.t.frame, mask: this.masks[0].tex, places: soft, swap: lightsAt(beat, pulse, fx.swap / 100), pulse: pulse * (fx.swap / 100), W: glued ? frameSize[0] : W, H: glued ? frameSize[1] : H, world: world || [0, 0, 1, 0] })) : soft, pop = titleAge < 0.35 ? 1 + 0.3 * (1 - titleAge / 0.35) ** 3 : 1 + 0.025 * pulse;
     this.run(this.pPlace, this.scene, {
-      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, plate: room ? this.makeover.plate.tex : this.t.title, bare: room ? 1 : 0, glued: glued ? 1 : 0, box: [x / W, y / H, w / W, h / H], size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
+      frame: (!bare && this.dressed) || this.t.frame, worn: !bare && this.dressed ? 1 : 0, mask: this.masks[0].tex, place0, place1, plate: room ? this.makeover.plate.tex : this.t.title, bare: room ? 1 : 0, glued: glued ? 1 : 0, box: [x / W, y / H, w / W, h / H], world: room ? [0, 0, 1, 0] : (world || [0, 0, 1, 0]), size: [W, H], frameSize, cut, cover: true, cam: m.cam, shot: far, feet: cut ? feet : 0, tone, shine: (fx.mirror ?? 0) / 100,
       hero: hero?.power || 0, heroKind: hero?.kind || 0, heroAt: hero?.at || [0.5, 0.4, 0.3, 0], time: time % 600,
       pulse: pulse * (fx.swap / 100), swap: lightsAt(beat, pulse, fx.swap / 100), light: fx.light / 100, shadow: (fx.shadow / 100) * (room && !room.whole ? 0.4 : 1), softness: fx.soft / 100, roomLight: fx.roomLight / 100, copies: fx.copies, firm,
       glow: fx.outline === 'glow' ? 1 : 0, line: fx.outline === 'line' ? 1 : 0, sticker: fx.outline === 'sticker' ? 1 : 0, title: this.t.title, behind: back ? title : 0, glowColour: rgb(fx.outlineColour),
@@ -371,7 +431,11 @@ export class Stage {
       zoom: m.zoom, turn: m.turn, slide: m.slide, smear: m.smear, split: m.split, flip: m.flip, extra: look ? EXTRAS.indexOf(fx.extra) : 0, extraPower: fx.extraPower / 100, extraBeat: pulse, drawn: drawn || DRAWN.indexOf(fx.drawn), sharp, ...gradeOf(look || 'clean', fx),
     });
   }
-  // How long a drawing takes, in milliseconds: reading one dot back waits for it to finish.
-  timed(fn) { const t = performance.now(); fn(); this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); return performance.now() - t; }
+  // How long a drawing takes, in milliseconds. Only reading a dot back tells, as that waits for the graphics to finish, so it is done now and
+  // then and remembered in between: always waiting slows quick devices down, and never knowing buries slow ones.
+  timed(fn) {
+    const t = performance.now(), n = this.timings = (this.timings ?? -1) + 1, read = n < 4 || n % 12 === 0; fn(); if (!read) return Math.max(this.took, performance.now() - t);
+    this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); return this.took = performance.now() - t;
+  }
   free() { this.g.getExtension('WEBGL_lose_context')?.loseContext(); }
 }

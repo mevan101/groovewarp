@@ -87,8 +87,8 @@ export class Flow {
       this.pass('even', this.v, this.v.now.t, this.q.now.t); this.pass('carry', this.v, this.v.now.t, this.v.now.t, { ...o, fade: 1.6, cool: 0 }); this.pass('carry', this.d, this.v.now.t, this.d.now.t, { ...o, fade, cool: fire ? 0.55 : 0 });
     }
     this.pass('paint', null, this.d.now.t, null, { ...o, k: fire ? 1 : 0 });
-    // Slow graphics get a coarser flow.
-    this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); const took = (performance.now() - began) / n; this.took = (this.took ?? took) * 0.9 + took * 0.1; if (this.took > 14 && this.fine > 0.45) { this.fine *= 0.72; this.took = 8; }
+    // Slow graphics get a coarser flow. Waiting for them to finish is the only way to know, so that is done now and then.
+    const t = this.turns = (this.turns ?? -1) + 1; if (t < 3 || t % 10 === 0) { this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); const took = (performance.now() - began) / n; this.took = t < 2 ? 0 : (this.took + took) / 2; if (this.took > 14 && this.fine > 0.45) { this.fine *= 0.72; this.took = 8; } }
     return true;
   }
   clear() { this.key = null; this.spots = []; this.busy = -9; }

@@ -66,15 +66,17 @@ export class Powers {
     for (const s of [1, -1]) { g.beginPath(); for (let i = 0; i <= n; i++) { const k = i / n, w = Math.sin(k * n * 0.9) * 3.4 * u * s * width, x = (1 - k) ** 2 * a.x + 2 * k * (1 - k) * m.x + k * k * b.x, y = (1 - k) ** 2 * a.y + 2 * k * (1 - k) * m.y + k * k * b.y; g.lineTo(x + nx * w, y + ny * w); } g.stroke(); }
     g.restore();
   }
-  // Where a web lands: spokes of different lengths, with threads sagging between them.
+  // Where a web lands: spokes of different lengths, sagging silk threads, and anchor droplets at the tips.
   splat(g, p, r, seed, u, grown, alpha) {
-    const n = 11, ends = Array.from({ length: n }, (_, i) => { const a = (i / n) * 6.283 + (chance(seed + i) - 0.5) * 0.45, d = r * (0.65 + 0.6 * chance(seed + i * 3.7)) * grown; return { x: Math.cos(a) * d, y: Math.sin(a) * d }; });
+    const n = 12, ends = Array.from({ length: n }, (_, i) => { const a = (i / n) * 6.283 + (chance(seed + i) - 0.5) * 0.42, d = r * (0.65 + 0.58 * chance(seed + i * 3.7)) * grown; return { x: Math.cos(a) * d, y: Math.sin(a) * d }; });
     g.save(); g.translate(p.x, p.y); g.globalAlpha = alpha; g.lineCap = 'round';
-    for (const [c, w] of [['rgba(10,14,30,.45)', 3.4], ['#fff', 1.7]]) {
+    for (const [c, w] of [['rgba(10,14,30,.48)', 3.6], ['#dfe9f7', 2.0], ['#fff', 1.1]]) {
       g.strokeStyle = c; g.lineWidth = w * u; g.beginPath(); ends.forEach((e) => { g.moveTo(0, 0); g.lineTo(e.x, e.y); }); g.stroke();
-      g.lineWidth = w * 0.62 * u; g.beginPath(); for (const k of [0.2, 0.38, 0.58, 0.8]) ends.forEach((e, i) => { const f = ends[(i + 1) % n], a = { x: e.x * k, y: e.y * k }, b = { x: f.x * k, y: f.y * k }; g.moveTo(a.x, a.y); g.quadraticCurveTo((a.x + b.x) * 0.41, (a.y + b.y) * 0.41, b.x, b.y); }); g.stroke();
+      g.lineWidth = w * 0.62 * u; g.beginPath(); for (const k of [0.18, 0.36, 0.56, 0.78]) ends.forEach((e, i) => { const f = ends[(i + 1) % n], a = { x: e.x * k, y: e.y * k }, b = { x: f.x * k, y: f.y * k }; g.moveTo(a.x, a.y); g.quadraticCurveTo((a.x + b.x) * 0.42, (a.y + b.y) * 0.42, b.x, b.y); }); g.stroke();
     }
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 4.5 * u, 0, 7); g.fill(); g.restore();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 4.8 * u, 0, 7);
+    ends.forEach((e, i) => { if (i % 2 === 0) { g.moveTo(e.x + 2.2 * u, e.y); g.arc(e.x, e.y, 2.2 * u, 0, 7); } });
+    g.fill(); g.restore();
   }
   // A net between two open hands.
   net(g, a, b, u) {
@@ -110,7 +112,7 @@ export class Powers {
       this.webs = this.webs.filter((w) => now - w.at < 14);
       for (const w of this.webs) {
         const to = find(w.to), age = Math.max(0, now - w.at), fly = Math.min(1, age / 0.14), alpha = Math.min(1, (14 - age) / 2);
-        if (w.held && w.hand.hand) { const from = middle(w.hand.hand[0], palmOf(w.hand.hand)); this.strand(g, from, mix(from, to, fly), u, Math.sin(fly * 3.14) * 16 * u, 1.2); }
+        if (w.held && w.hand.hand) { const from = middle(w.hand.hand[0], palmOf(w.hand.hand)), twang = fly >= 1 && age < 0.45 ? Math.sin((age - 0.14) * 42) * Math.exp(-(age - 0.14) * 10) * 14 * u : Math.sin(fly * 3.14) * 16 * u; this.strand(g, from, mix(from, to, fly), u, twang, 1.2); }
         else if (w.let && now - w.let < 0.9) { const k = Math.max(0, (now - w.let) / 0.9), from = mix(w.last, { x: to.x, y: Math.min(H, to.y + gap(w.last, to)) }, k * k); this.strand(g, from, to, u, 60 * u * k, 1 - k * 0.4, 1 - k); }
         if (fly >= 1) {
           this.splat(g, to, w.size * H * 1.6, w.seed, u, Math.min(1, (age - 0.14) / 0.11), alpha);
@@ -176,8 +178,9 @@ export class Powers {
       for (const s of this.strikes) { const k = Math.max(0, (now - s.at) / 0.5), seed = s.seed + Math.floor(k * 7), end = s.hand.at || s, top = { x: end.x + (chance(s.seed) - 0.5) * W * 0.4, y: -10 }; g.save(); g.globalAlpha = 1 - k; const l = bolt(top, end, seed, 0.16); glowLine(g, l, c0, 4.5 * u * s.power * (1 - k) + u); for (const i of [6, 13, 20]) glowLine(g, bolt(l[i], { x: l[i].x + (chance(seed + i) - 0.5) * W * 0.4, y: l[i].y + H * 0.22 }, seed + i, 0.22), c1, 1.2 * u); { const glow = g.createLinearGradient(0, 0, 0, H * 0.7); glow.addColorStop(0, c0); glow.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = 0.22 * s.power * (1 - k); g.fillStyle = glow; g.fillRect(0, 0, W, H * 0.7); } g.restore(); light(g, end.x, end.y, 190 * u * (1 - k), c0, 0.8 * (1 - k)); }
     }
     if (mode === 'magic') {
+      const mine = this.mine(hands);
       hands.forEach((h, i) => {
-        const c = palmOf(h), size = palmSize(h), sp = this.mine(hands)[i]?.speed || { x: 0, y: 0 }; this.lights.push({ x: c.x, y: c.y, r: size * 6, colour: colours[0], power: 0.4 + 0.3 * pulse });
+        const c = palmOf(h), size = palmSize(h), sp = mine[i]?.speed || { x: 0, y: 0 }; this.lights.push({ x: c.x, y: c.y, r: size * 6, colour: colours[0], power: 0.4 + 0.3 * pulse });
         // Mist in the colours of the circle streams off its rim.
         if (flow) for (let k = 0; k < 5; k++) { const a = now * 2.1 + k * 1.2566, x = c.x + Math.cos(a) * size * 1.55, y = c.y + Math.sin(a) * size * 1.55, m = mixOf(colours[k % colours.length]).map((v) => v * dt * 5 * amount); flow.add(x, y, size * 0.26, -Math.sin(a) * size * 1.5 + sp.x * dt * 5, Math.cos(a) * size * 1.5 + sp.y * dt * 5, m); }
       });

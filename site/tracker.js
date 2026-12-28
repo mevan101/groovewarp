@@ -4,9 +4,24 @@ const roomy = async () => { try { return !!new OffscreenCanvas(1, 1).getContext(
 
 async function beside(kind, tell) {
   const w = new Worker(new URL('./look-worker.js', import.meta.url), { type: 'module' });
-  const ask = (m, move) => new Promise((ok, no) => { w.onmessage = ({ data }) => { if ('loaded' in data) tell?.(data.loaded); else if ('grown' in data) w.grown?.(data.grown); else if (data.error) no(new Error(data.error)); else ok(data); }; w.onerror = (e) => { e.preventDefault?.(); no(new Error(e.message || TROUBLE)); }; w.postMessage(m, move); });
-  let ready; try { ready = await ask(kind); } catch (e) { w.terminate(); throw e; }
-  return Object.assign(async (canvas, how) => { const picture = await createImageBitmap(canvas); return ask({ picture, with: how }, [picture]); }, ready, { grow: () => new Promise((ok) => { w.grown = ok; w.postMessage('grow'); }) });
+  let pending = null, seq = 0;
+  w.onmessage = ({ data }) => {
+    if ('loaded' in data) { pending?.again(); tell?.(data.loaded); }
+    else if ('grown' in data) w.grown?.(data.grown);
+    else if (pending && (pending.id == null || data.id === pending.id)) { const p = pending; pending = null; if (data.error) p.no(new Error(data.error)); else p.ok(data); }
+  };
+  w.onerror = (e) => { e.preventDefault?.(); if (pending) { const p = pending; pending = null; p.no(new Error(e.message || TROUBLE)); } };
+  const ask = (m, move, ms = 25000, id = null) => new Promise((ok, no) => {
+    // It only gives up when nothing at all has happened for this long: a slow connection or a slow phone is no fault.
+    let timer; const again = () => { clearTimeout(timer); timer = setTimeout(() => { if (pending?.again === again) pending = null; no(new Error('Tracker timed out.')); }, ms); }; again();
+    pending = { id, again, ok: (v) => { clearTimeout(timer); ok(v); }, no: (e) => { clearTimeout(timer); no(e); } };
+    w.postMessage(m, move);
+  });
+  let ready; try { ready = await ask(kind, undefined, 90000); } catch (e) { w.terminate(); throw e; }
+  return Object.assign(async (canvas, how) => { const id = ++seq, picture = await createImageBitmap(canvas); return ask({ id, picture, with: how }, [picture], 25000, id); }, ready, {
+    grow: () => new Promise((ok) => { w.grown = ok; w.postMessage('grow'); }),
+    close: () => { try { w.terminate(); } catch { /* already closed */ } },
+  });
 }
 // `tell` hears how much of it has arrived, from 0 to 1. What suits this device best is remembered for the next visit.
 export async function startTracker(tell) {

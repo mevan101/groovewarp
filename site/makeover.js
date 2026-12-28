@@ -29,8 +29,9 @@ const EMPTY = HEAD + `
 uniform sampler2D frame, mask; uniform float has;
 void main() { vec2 q = vec2(uv.x, 1. - uv.y); float m = 0.; for (int i = 0; i < 8; i++) { float a = float(i) * .7854; m = max(m, textureLod(mask, vec2(q.x, 1. - q.y) + vec2(cos(a), sin(a)) * .012, 1.).r); } float w = (1. - smoothstep(.06, .3, m) * has) * .996 + .004; o = vec4(textureLod(frame, q, 1.).rgb * w, w); }`;
 const MAKE = HEAD + `
-uniform sampler2D frame, plate, mask, kindsA, kindsB, pastA, pastB, place0, place1; uniform vec3 toX, toY, mapX, mapY, lamp, deep; uniform vec2 lines, size; uniform float swap, pulse, amount, known, time, whole;
-vec3 place(vec2 q, float lod) { return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
+uniform sampler2D frame, plate, mask, kindsA, kindsB, pastA, pastB, place0, place1; uniform vec3 toX, toY, mapX, mapY, lamp, deep; uniform vec2 lines, size; uniform vec4 world; uniform float swap, pulse, amount, known, time, whole;
+vec2 worldAt(vec2 q) { float asp = size.x / size.y, s = sin(world.w), c = cos(world.w); vec2 p = mat2(c, -s, s, c) * ((q - .5) * vec2(asp, 1.) / world.z); if (world == vec4(0., 0., 1., 0.)) return q; p = p / vec2(asp, 1.) + .5 + world.xy; return 1. - abs(1. - mod(p, 2.)); }
+vec3 place(vec2 q, float lod) { q = worldAt(q); return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
 float fold(float v, float a, float b) { float t = mod((v - a) / (b - a), 2.); return a + (b - a) * (1. - abs(1. - t)); }
 vec3 bare(vec2 q, float lod) { vec4 c = textureLod(plate, vec2(q.x, 1. - q.y), lod); return c.rgb / c.a; }
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -100,10 +101,10 @@ export class Makeover {
   }
   mips(t) { const { g } = this.stage; g.bindTexture(g.TEXTURE_2D, t.tex); g.generateMipmap(g.TEXTURE_2D); }
   // to: from the picture to the place. map: from this picture to the one the room was learned from. lines: ceiling and floor of the place.
-  draw({ to, map, lines, lamp, deep, amount = 1, dt = 0.03, time = 0, whole = false }, { frame, mask, places, swap, pulse, W, H }) {
+  draw({ to, map, lines, lamp, deep, amount = 1, dt = 0.03, time = 0, whole = false }, { frame, mask, places, swap, pulse, W, H, world = [0, 0, 1, 0] }) {
     const { stage: s } = this; this.sizes(W, H); if (this.known) this.known = Math.min(1, this.known + dt * 2.5);
     s.run(this.pEmpty, this.plate, { frame, mask, has: 1 }); this.mips(this.plate);
-    s.run(this.pMake, this.made, { frame, mask, whole: whole ? 1 : 0, plate: this.plate.tex, kindsA: this.maps[0][0].tex, kindsB: this.maps[0][1].tex, pastA: this.past[0][0].tex, pastB: this.past[0][1].tex, place0: places[0], place1: places[1], toX: to.slice(0, 3), toY: to.slice(3), mapX: map.slice(0, 3), mapY: map.slice(3), lamp, deep, lines, size: [W, H], swap, pulse, amount, known: this.known, time: time % 600 });
+    s.run(this.pMake, this.made, { frame, mask, whole: whole ? 1 : 0, plate: this.plate.tex, kindsA: this.maps[0][0].tex, kindsB: this.maps[0][1].tex, pastA: this.past[0][0].tex, pastB: this.past[0][1].tex, place0: places[0], place1: places[1], toX: to.slice(0, 3), toY: to.slice(3), mapX: map.slice(0, 3), mapY: map.slice(3), lamp, deep, lines, size: [W, H], world, swap, pulse, amount, known: this.known, time: time % 600 });
     this.mips(this.made); return this.made.tex;
   }
 }

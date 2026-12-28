@@ -203,3 +203,59 @@ test('a web aimed at the camera lands close by and big', async () => {
   const shot = (lean) => { const p = new Powers(), h = flat.map(([x, y]) => { const w = [x, y * Math.cos(lean), y * Math.sin(lean)]; return { x: 640 + w[0] * 1000, y: 600 + w[1] * 1000, z: 0, w }; }), o = { u: 1.3, W: 1280, H: 720, colours: ['#ff0000'], stick: (q) => q }; p.see('web', [h], ['open'], { ...o, now: 1 }); p.see('web', [h], ['horns'], { ...o, now: 2 }); const w = p.webs[0]; return { size: w.size, far: Math.hypot(w.to.x - h[0].x, w.to.y - h[0].y) }; };
   const up = shot(0), at = shot(1.4); assert.ok(at.size > up.size * 1.5, `${at.size} ${up.size}`); assert.ok(at.far < up.far * 0.7, `${at.far} ${up.far}`);
 });
+
+test('Transform settings include the original Comic suit option', async () => {
+  const { GROUPS } = await import('../site/lib/settings.js');
+  const heroPick = GROUPS.hero.find((c) => c.id === 'hero');
+  assert.ok(heroPick, 'hero control should exist');
+  assert.ok(heroPick.options.some(([k, v]) => k === 'suit' && v === 'Comic suit'));
+});
+
+test('WorldView pans, zooms, tilts with two hands, survives swaps, and resets cleanly', async () => {
+  const { WorldView } = await import('../site/lib/hands.js');
+  const handAt = (x, y) => Array.from({ length: 21 }, (_, i) => ({ x: x + (i === 5 ? -20 : i === 17 ? 20 : 0), y: y + (i === 0 ? 30 : 0), z: 0 }));
+  const w = new WorldView();
+  assert.deepEqual(w.value(), [0, 0, 1, 0]);
+  // Initial grab sets baseline without jumping.
+  w.see([handAt(400, 360), handAt(880, 360)], 1280, 720, 1.0);
+  assert.deepEqual(w.value(), [0, 0, 1, 0]);
+  // Spread hands apart, shift right, and tilt (even if hand array order swaps).
+  const [x, y, zoom, turn] = w.see([handAt(1060, 460), handAt(420, 260)], 1280, 720, 1.2);
+  assert.ok(zoom > 1.2, `expected zoom > 1.2, got ${zoom}`);
+  assert.ok(x < 0, `expected pan x < 0 when hands move right, got ${x}`);
+  assert.ok(turn > 0.1, `expected positive tilt, got ${turn}`);
+  // Brief single-hand dropout keeps view stable without snapping back.
+  const held = w.see([handAt(420, 260)], 1280, 720, 1.3);
+  assert.deepEqual(held, [x, y, zoom, turn]);
+  // Pointer nudge zooms and pans within clamped bounds.
+  const nudged = w.nudge(0.2, -0.1, 1.5, 0.1);
+  assert.ok(nudged[2] <= 3.5 && nudged[2] > zoom);
+  // Rotating palms past vertical should stay on the positive tilt limit rather than reversing.
+  const cross = new WorldView();
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * 1.9; // 0 to ~109 degrees (crosses vertical at ~90 degrees)
+    const r = 200;
+    cross.see([handAt(640 - Math.cos(a) * r, 360 - Math.sin(a) * r), handAt(640 + Math.cos(a) * r, 360 + Math.sin(a) * r)], 1280, 720, 2 + i * 0.05);
+  }
+  assert.ok(cross.value()[3] > 0.5, 'crossing vertical should not flip tilt sign');
+  // Reset restores neutral view.
+  w.reset();
+  assert.deepEqual(w.value(), [0, 0, 1, 0]);
+});
+
+test('Follow keeps two similar-sized fists held still under the chin', async () => {
+  const { Follow } = await import('../site/lib/hands.js');
+  const f = new Follow();
+  const face = Array.from({ length: 468 }, () => ({ x: 640, y: 260, z: 0 }));
+  face[10] = { x: 640, y: 180, z: 0 };
+  face[152] = { x: 640, y: 340, z: 0 };
+  f.face(face, 0);
+  const fistAt = (x, y) => Array.from({ length: 21 }, (_, i) => ({ x: x + (i === 5 ? -22 : i === 17 ? 22 : 0), y: y + (i === 0 ? 35 : -5), z: 0 }));
+  const seen = f.hands([fistAt(610, 390), fistAt(670, 390)], 0.1);
+  assert.equal(seen.length, 2, 'two fists near the neck should not be rejected as neck creases');
+});
+
+test('getting the tracker may take long on a slow line, as long as something keeps coming', async () => {
+  const { readFileSync } = await import('node:fs'), s = readFileSync(new URL('../site/tracker.js', import.meta.url), 'utf8');
+  assert.match(s, /'loaded' in data\) \{ pending\?\.again\(\)/); // what arrives winds the clock back
+});
