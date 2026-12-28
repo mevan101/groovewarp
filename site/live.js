@@ -179,6 +179,15 @@ const getTracker = () => (getting ||= startTracker((k) => { loaded = k; hint(); 
   ensureRoom(); t.grow(); return t;
 }).catch((e) => { getting = null; throw e; }));
 if (!navigator.connection?.saveData && navigator.connection?.type !== 'cellular') setTimeout(() => getTracker().catch(() => {}), 200);
+function syncSize() {
+  if (!video.videoWidth || !video.videoHeight) return false;
+  const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
+  if (cam.width === size[0] && cam.height === size[1] && stage?.canvas.width === size[0] && stage?.canvas.height === size[1]) return false;
+  for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
+  stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; seenAt = 0;
+  return true;
+}
+video.addEventListener('resize', () => { if (looping && syncSize()) newRoom(); });
 async function begin(open) {
   const run = ++starting, buttons = [...$('gate').querySelectorAll('button, input'), $('flip')]; buttons.forEach((b) => { b.disabled = true; });
   try {
@@ -187,10 +196,8 @@ async function begin(open) {
     await video.play();
     if (!video.videoWidth || !video.videoHeight) await new Promise((ok) => video.addEventListener('loadedmetadata', ok, { once: true }));
     if (run !== starting) return;
-    const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
-    for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
     found = { hands: [], face: null, mask: null }; shapes = [];
-    stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {};
+    syncSize();
     loadPlace(); dressUp(); newRoom(); fresh = seenAt = 0; say($('gateNote'), '');
     // The camera shows right away. The hands join as soon as their tracker is there.
     getTracker().catch((e) => { trouble = e.message; hint(); });
@@ -217,9 +224,18 @@ const useCamera = (want = facing) => begin(async () => {
   video.removeAttribute('src');
   video.srcObject = stream;
   facing = next; mirrored = facing === 'user';
-  // Phones that can will keep the picture in focus.
+  // Phones and webcams that support it keep focus, exposure and white balance steady.
   const lens = stream.getVideoTracks()[0];
-  if (lens?.getCapabilities?.().focusMode?.includes('continuous')) lens.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  const caps = lens?.getCapabilities?.();
+  if (caps) {
+    const adv = {};
+    if (caps.focusMode?.includes('continuous')) adv.focusMode = 'continuous';
+    if (caps.exposureMode?.includes('continuous')) adv.exposureMode = 'continuous';
+    if (caps.whiteBalanceMode?.includes('continuous')) adv.whiteBalanceMode = 'continuous';
+    if (Object.keys(adv).length) lens.applyConstraints({ advanced: [adv] }).catch(() => {});
+  }
+  lens?.addEventListener('mute', () => { if (video.srcObject === stream) hint('Camera paused — waiting for video…'); });
+  lens?.addEventListener('unmute', () => { if (video.srcObject === stream) hint(); });
   lens?.addEventListener('ended', () => { if (video.srcObject === stream) { $('gate').hidden = false; say($('gateNote'), 'The camera stopped. Tap Use camera to start it again.', true); } }, { once: true });
 });
 $('camera').onclick = () => useCamera(facing);
@@ -287,15 +303,35 @@ function trace({ mask, hands, face }) {
 }
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 async function watch() {
-  let videoTime = -1;
+  let lastFrame = -1, lastTime = -1, misses = 0;
+  const waitFrame = () => new Promise((ok) => {
+    if (!video.requestVideoFrameCallback) { requestAnimationFrame(() => ok(-1)); return; }
+    let settled = false;
+    const t = setTimeout(() => { if (!settled) { settled = true; ok(-1); } }, 150);
+    video.requestVideoFrameCallback((_, meta) => { if (!settled) { settled = true; clearTimeout(t); ok(meta?.presentedFrames ?? -1); } });
+  });
   for (;;) {
     if (!track || document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) { await new Promise((r) => setTimeout(r, 120)); continue; }
-    // MediaPipe's video tasks are synchronous and keep temporal state. Looking at the
-    // same camera frame twice only burns CPU and makes the page less responsive.
-    if (video.currentTime === videoTime) { await new Promise((r) => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => r()) : requestAnimationFrame(r)); continue; }
-    videoTime = video.currentTime;
+    if (syncSize()) newRoom();
+    // Wait for a newly presented video frame without stalling live MediaStreams whose currentTime can freeze.
+    if (video.requestVideoFrameCallback) {
+      const fno = await waitFrame();
+      if (fno >= 0 && fno === lastFrame && !video.srcObject) continue;
+      if (fno >= 0) lastFrame = fno;
+    } else if (!video.srcObject && video.currentTime === lastTime) {
+      await new Promise((r) => requestAnimationFrame(r));
+      continue;
+    }
+    lastTime = video.currentTime;
     film(cam);
-    try { found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName()); } catch (e) { console.warn(e); await new Promise((r) => setTimeout(r, 300)); continue; }
+    try {
+      found = await track(cam, state.fx.face !== 'none' || worn.length > 0 || state.mode === 'hero' || state.mode === 'scan' ? 'always' : state.fx.mouth !== 'none' || !!placeName());
+      misses = 0;
+    } catch (e) {
+      console.warn(e);
+      if (++misses >= 2) { misses = 0; track?.close?.(); track = null; getting = null; getTracker().catch((err) => { trouble = err.message; hint(); }); }
+      await new Promise((r) => setTimeout(r, 300)); continue;
+    }
     shapes = signs.see(found.hands, performance.now() / 1000); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
     seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); putOn(seen); seenAt = fresh;
@@ -416,8 +452,10 @@ function show(ms) {
   if (!cut) { stage.picture(newest); putOn(newest); seenAt = 0; } else if (!seenAt) { stage.picture(seen); putOn(seen); seenAt = fresh; }
   const worldAt = state.mode === 'window' ? world.see(found.hands, W, H, now) : null;
   const cost = stage.timed(() => stage.draw({ frameSize: [W, H], box: { x: 0, y: 0, w: W, h: H }, cut, firm: 0.72 - 0.0055 * f.reach, sharp: f.sharp / 100, beat, pulse, fx: used, look: state.scene.look, border: used.frame !== 'none', time: now, room: cut ? roomNow(dt, now) : null, hero: heroNow(dt), world: worldAt, drawn: state.mode === 'comic' && f.drawn === 'film' ? 2 : 0 }));
-  // Only pace when CPU submission itself exceeds ~28ms, avoiding a sudden frame-rate cliff.
-  next = cost > 28 ? ms + Math.min(180, cost) : 0; usual = cost;
+  // Pace only when CPU submission is heavy or when tracking itself is CPU-bound (>80ms),
+  // so WebGL draws never starve the camera tracker on slower devices without a harsh cliff.
+  const paceGap = Math.max(cost > 28 ? Math.min(180, cost) : 0, found.took > 80 ? Math.min(50, found.took * 0.25) : 0);
+  next = paceGap ? ms + paceGap : 0; usual = cost;
   pen.setTransform(1, 0, 0, 1, 0, 0);
   pen.drawImage(stage.canvas, 0, 0);
   if (state.mode === 'window' && found.hands.length === 2) { frame = windowOf(...found.hands); fx.edge(pen, frame, o); }

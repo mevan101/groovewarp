@@ -4,9 +4,23 @@ const roomy = async () => { try { return !!new OffscreenCanvas(1, 1).getContext(
 
 async function beside(kind, tell) {
   const w = new Worker(new URL('./look-worker.js', import.meta.url), { type: 'module' });
-  const ask = (m, move) => new Promise((ok, no) => { w.onmessage = ({ data }) => { if ('loaded' in data) tell?.(data.loaded); else if ('grown' in data) w.grown?.(data.grown); else if (data.error) no(new Error(data.error)); else ok(data); }; w.onerror = (e) => { e.preventDefault?.(); no(new Error(e.message || TROUBLE)); }; w.postMessage(m, move); });
-  let ready; try { ready = await ask(kind); } catch (e) { w.terminate(); throw e; }
-  return Object.assign(async (canvas, how) => { const picture = await createImageBitmap(canvas); return ask({ picture, with: how }, [picture]); }, ready, { grow: () => new Promise((ok) => { w.grown = ok; w.postMessage('grow'); }) });
+  let pending = null;
+  w.onmessage = ({ data }) => {
+    if ('loaded' in data) tell?.(data.loaded);
+    else if ('grown' in data) w.grown?.(data.grown);
+    else if (pending) { const p = pending; pending = null; if (data.error) p.no(new Error(data.error)); else p.ok(data); }
+  };
+  w.onerror = (e) => { e.preventDefault?.(); if (pending) { const p = pending; pending = null; p.no(new Error(e.message || TROUBLE)); } };
+  const ask = (m, move, ms = 25000) => new Promise((ok, no) => {
+    const timer = setTimeout(() => { if (pending?.timer === timer) pending = null; no(new Error('Tracker timed out.')); }, ms);
+    pending = { timer, ok: (v) => { clearTimeout(timer); ok(v); }, no: (e) => { clearTimeout(timer); no(e); } };
+    w.postMessage(m, move);
+  });
+  let ready; try { ready = await ask(kind, undefined, 45000); } catch (e) { w.terminate(); throw e; }
+  return Object.assign(async (canvas, how) => { const picture = await createImageBitmap(canvas); return ask({ picture, with: how }, [picture], 4500); }, ready, {
+    grow: () => new Promise((ok) => { w.grown = ok; w.postMessage('grow'); }),
+    close: () => { try { w.terminate(); } catch { /* already closed */ } },
+  });
 }
 // `tell` hears how much of it has arrived, from 0 to 1. What suits this device best is remembered for the next visit.
 export async function startTracker(tell) {

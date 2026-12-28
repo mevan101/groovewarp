@@ -98,9 +98,23 @@ export async function openEyes(known = {}, tell = () => {}) {
     return out;
   };
   // Once a dot is known to be somebody, it takes a look that is quite sure of the room to lose it again. One doubtful look isn't enough.
+  // Scales across cropped/full-frame mask sizes so the 8-frame full-picture check never flickers the outline.
   const stay = (m) => {
-    const now = performance.now() / 1000, keep = held ? Math.exp((held.at - now) * 6) : 0; // for a moment, however often it looks
-    if (keep > 0.3 && held.w === m.w && held.h === m.h) for (let i = 0; i < m.data.length; i++) if (held.data[i] > 120 && m.data[i] > 14 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
+    const now = performance.now() / 1000, keep = held ? Math.exp((held.at - now) * 4.5) : 0; // for a moment, however often it looks
+    if (keep > 0.2) {
+      if (held.w === m.w && held.h === m.h) {
+        for (let i = 0; i < m.data.length; i++) if (held.data[i] > 120 && m.data[i] > 14 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
+      } else {
+        const kx = held.w / m.w, ky = held.h / m.h;
+        for (let y = 0; y < m.h; y++) {
+          const hy = Math.min(held.h - 1, Math.floor(y * ky)) * held.w, my = y * m.w;
+          for (let x = 0; x < m.w; x++) {
+            const hi = hy + Math.min(held.w - 1, Math.floor(x * kx)), mi = my + x;
+            if (held.data[hi] > 120 && m.data[mi] > 14 && m.data[mi] < held.data[hi]) m.data[mi] = Math.max(m.data[mi], held.data[hi] * keep);
+          }
+        }
+      }
+    }
     held = { at: now, w: m.w, h: m.h, data: m.data.slice() }; return m;
   };
   // Where to look closer next time: around everyone and any tracked hands, with room for arms. Null when they fill most of the picture.
