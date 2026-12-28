@@ -290,7 +290,13 @@ function roomNow(dt, now) {
 
 // ---- Watching: as often as the device can, separately from drawing ----
 let looping = false, alone = false, metAt = 0;
-const film = (c) => { const g = c.getContext('2d'); g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0); g.drawImage(video, 0, 0, c.width, c.height); g.setTransform(1, 0, 0, 1, 0, 0); };
+const film = (c) => {
+  const g = c.getContext('2d'), vw = video.videoWidth || c.width, vh = video.videoHeight || c.height;
+  const k = Math.min(vw / c.width, vh / c.height), sw = c.width * k, sh = c.height * k;
+  g.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? c.width : 0, 0);
+  g.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+};
 // The outline of everyone, with every tracked hand and face added, so the background can never cover those.
 function trace({ mask, hands, face }) {
   if (outline.width !== mask.w || outline.height !== mask.h) { outline.width = mask.w; outline.height = mask.h; tracePic = null; }
