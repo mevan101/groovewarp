@@ -184,7 +184,8 @@ function syncSize() {
   const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
   if (cam.width === size[0] && cam.height === size[1] && stage?.canvas.width === size[0] && stage?.canvas.height === size[1]) return false;
   for (const c of [cam, seen, view, layer]) [c.width, c.height] = size;
-  stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {}; seenAt = 0;
+  stage ||= new Stage(canvas()); stage.size(...size); stage.keys = {};
+  found = { hands: [], face: null, mask: null }; shapes = []; fresh = seenAt = 0;
   return true;
 }
 video.addEventListener('resize', () => { if (looping && syncSize()) newRoom(); });
