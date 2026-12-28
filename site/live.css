@@ -27,8 +27,8 @@
 .modes span { left: 0; right: 0; bottom: 0; padding: 16px 9px 7px; background: linear-gradient(transparent, rgb(8 5 12 / .92) 55%); }
 
 .over { position: absolute; left: 14px; top: 14px; display: flex; gap: 8px; }
-.over button { min-height: 44px; }
-.over .quiet { background: rgb(0 0 0 / .6); border-color: rgb(255 255 255 / .35); color: #fff; }
+.over button { min-height: 44px; box-shadow: 0 4px 16px rgb(0 0 0 / .38); }
+.over .quiet { background: rgb(0 0 0 / .62); border-color: rgb(255 255 255 / .34); color: #fff; backdrop-filter: blur(8px); }
 /* The picture on the whole screen, with the buttons over it. */
 body.full { overflow: hidden; }
 body.full .screen { position: fixed; inset: 0; z-index: 20; border-radius: 0; background: #000; }

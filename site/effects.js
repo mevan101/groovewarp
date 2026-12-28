@@ -47,18 +47,21 @@ export class Effects {
   web(g, hand, { u, colours }) { for (let i = 0; i < 4; i++) glowLine(g, [hand[TIPS[i]], hand[TIPS[i + 1]]], colours[i % colours.length], 1.2 * u); }
 
   // A ball of energy held between two hands. Pull them apart to make it grow. One open hand holds a small one.
-  ball(g, hands, shapes, { u, time, pulse, colours, dt, amount }) {
+  ball(g, hands, shapes, { u, time, pulse, colours, dt, amount }, lights = null) {
     const two = hands.length === 2, spots = two ? [middle(palmOf(hands[0]), palmOf(hands[1]))] : hands.filter((_, i) => shapes[i] === 'open').map((h) => { const c = palmOf(h); return { x: c.x, y: c.y - palmSize(h) * 1.5 }; });
     for (const c of spots) {
       const r = (two ? Math.max(26 * u, Math.min(190 * u, (gap(palmOf(hands[0]), palmOf(hands[1])) - palmSize(hands[0])) * 0.36)) : palmSize(hands[0]) * 0.55) * (1 + 0.13 * pulse);
-      light(g, c.x, c.y, r * 2.2, colours[0], 0.45 * glow); light(g, c.x, c.y, r * 1.1, colours[1], 0.5);
-      for (let k = 0; k < 4; k++) { // rings turning around it
-        const tilt = k * 1.26 + time * (0.7 + k * 0.13), flat = Math.abs(Math.sin(time * (0.9 + k * 0.2) + k * 2)) * 0.8 + 0.12, s = Math.sin(tilt), q = Math.cos(tilt);
-        glowLine(g, Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * 6.2832, w = r * (1 + 0.05 * Math.sin(a * 6 + time * 9 + k)); const x = Math.cos(a) * w, y = Math.sin(a) * w * flat; return { x: c.x + x * q - y * s, y: c.y + x * s + y * q }; }), colours[k % colours.length], 0.55 * u);
+      if (lights) lights.push({ x: c.x, y: c.y, r: r * 5.5, colour: colours[0], power: 0.65 + 0.25 * pulse });
+      light(g, c.x, c.y, r * 2.5, colours[0], 0.42 * glow);
+      light(g, c.x, c.y, r * 1.25, colours[1], 0.55);
+      light(g, c.x, c.y, r * 0.52, '#ffffff', 0.85);
+      for (let k = 0; k < 5; k++) { // plasma rings turning in 3D around the core
+        const tilt = k * 1.256 + time * (0.75 + k * 0.15), flat = Math.abs(Math.sin(time * (0.95 + k * 0.22) + k * 2)) * 0.82 + 0.12, s = Math.sin(tilt), q = Math.cos(tilt);
+        glowLine(g, Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * 6.2832, w = r * (0.92 + 0.08 * Math.sin(a * 6 + time * 10 + k)); const x = Math.cos(a) * w, y = Math.sin(a) * w * flat; return { x: c.x + x * q - y * s, y: c.y + x * s + y * q }; }), colours[k % colours.length], (k === 4 ? 0.38 : 0.58) * u);
       }
-      // Lightning to each fingertip.
-      if (two) for (const h of hands) for (const t of TIPS) { const p = h[t], d = gap(p, c); glowLine(g, Array.from({ length: 8 }, (_, i) => { const s = i / 7, j = i && i < 7 ? d * 0.07 * (Math.random() - 0.5) * 2 : 0; return { x: p.x + (c.x - p.x) * s + j, y: p.y + (c.y - p.y) * s - j }; }), colours[t % colours.length], 0.6 * u); }
-      if (Math.random() < dt * 40 * amount) { const a = Math.random() * 6.283; this.spark(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, Math.cos(a) * 130 * u, Math.sin(a) * 130 * u, colours[Math.floor(Math.random() * colours.length)], 0.8); }
+      // Plasma arcs to each fingertip.
+      if (two) for (const h of hands) for (const t of TIPS) { const p = h[t], d = gap(p, c); glowLine(g, Array.from({ length: 8 }, (_, i) => { const s = i / 7, j = i && i < 7 ? d * 0.07 * (Math.random() - 0.5) * 2 : 0; return { x: p.x + (c.x - p.x) * s + j, y: p.y + (c.y - p.y) * s - j }; }), colours[t % colours.length], 0.65 * u); }
+      if (Math.random() < dt * 45 * amount) { const a = Math.random() * 6.283; this.spark(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, Math.cos(a) * 145 * u, Math.sin(a) * 145 * u, colours[Math.floor(Math.random() * colours.length)], 0.82); }
     }
   }
 
@@ -189,7 +192,15 @@ export class Effects {
     for (const b of this.bits) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= 1 - 1.2 * dt; b.vy += (b.kind === 'note' || b.kind === 'heart' ? -20 : 190) * u * dt; b.spin += dt * 5;
       const a = Math.min(1, (b.life / b.full) * 1.6), r = 3.4 * u * b.size; g.fillStyle = b.colour; g.globalAlpha = a;
-      if (b.kind === 'dot') g.drawImage(orb(b.colour), b.x - r * 4, b.y - r * 4, r * 8, r * 8);
+      if (b.kind === 'dot') {
+        const spd = Math.hypot(b.vx, b.vy);
+        if (spd > 130 * u) {
+          g.lineCap = 'round'; g.strokeStyle = b.colour; g.lineWidth = r * 1.1;
+          g.beginPath(); g.moveTo(b.x - b.vx * 0.026, b.y - b.vy * 0.026); g.lineTo(b.x, b.y); g.stroke();
+          g.strokeStyle = '#fff'; g.lineWidth = r * 0.45; g.stroke();
+        }
+        g.drawImage(orb(b.colour), b.x - r * 3.6, b.y - r * 3.6, r * 7.2, r * 7.2);
+      }
       else if (b.kind === 'note' || b.kind === 'heart') { g.globalCompositeOperation = 'source-over'; g.font = `${r * 8}px sans-serif`; g.textAlign = 'center'; g.shadowColor = b.colour; g.shadowBlur = r * 2; g.fillText(b.text || '\u266B\uFE0E', b.x + Math.sin(b.spin) * 5 * u, b.y); g.shadowBlur = 0; g.globalCompositeOperation = 'lighter'; }
       else { g.save(); g.translate(b.x, b.y); g.rotate(b.spin); if (b.kind === 'paper') g.fillRect(-r * 1.5, -r * 0.8, r * 3, r * 1.6 * Math.abs(Math.cos(b.spin))); else { g.beginPath(); for (let k = 0; k < 8; k++) { const q = k % 2 ? r * 0.6 : r * 2.4; g.lineTo(Math.cos(k * 0.785) * q, Math.sin(k * 0.785) * q); } g.closePath(); g.fill(); } g.restore(); }
     }
@@ -220,19 +231,24 @@ export class Effects {
     g.restore();
   }
 
-  // The face covered in little mirrors that catch the lights.
+  // The face covered in little 3D-lit disco-ball mirrors that genuinely flash as you turn.
   mirror(g, face, { colours, pulse, time, facePower: k }) {
     if (!this.net) return;
-    const T = this.net.TESSELATION; g.save(); g.lineWidth = 0.6;
+    const T = this.net.TESSELATION; g.save(); g.lineWidth = 0.5;
+    const l1x = Math.cos(time * 1.4), l1y = Math.sin(time * 0.9) * 0.6, l1z = 0.7;
+    const l2x = -Math.sin(time * 1.1), l2y = -0.5, l2z = 0.7;
     // The outline list holds each triangle as three edges in a row.
     for (let i = 0; i + 2 < T.length; i += 3) {
       const [a, b, c] = [T[i][0], T[i][1], T[i + 1][1]].map((n) => face[n]); if (!a || !b || !c) continue;
-      const nx = (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y), ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z), n = Math.hypot(nx, ny) || 1;
-      const shine = 0.5 + 0.5 * Math.sin((nx / n) * 4 + (ny / n) * 3 + time * 2.2 + i * 1.7), hot = Math.sin(i * 12.9 + time * 3) > 0.93 - 0.12 * pulse;
-      g.globalAlpha = (hot ? 0.95 : 0.25 + 0.5 * shine) * k; g.fillStyle = hot ? '#fff' : shine > 0.62 ? colours[i % colours.length] : shine > 0.3 ? '#c4cad8' : '#5c6377';
+      const ux = b.x - a.x, uy = b.y - a.y, uz = (b.z - a.z) * 180, vx = c.x - a.x, vy = c.y - a.y, vz = (c.z - a.z) * 180;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, n = Math.hypot(nx, ny, nz) || 1;
+      const d1 = Math.max(0, (nx * l1x + ny * l1y + Math.abs(nz) * l1z) / n), d2 = Math.max(0, (nx * l2x + ny * l2y + Math.abs(nz) * l2z) / n);
+      const spec = Math.max(d1 ** 5, d2 ** 5), hot = spec > 0.76 - 0.14 * pulse;
+      g.globalAlpha = (hot ? 0.96 : 0.22 + 0.55 * Math.max(d1, d2)) * k;
+      g.fillStyle = hot ? '#ffffff' : d1 > d2 && d1 > 0.48 ? colours[i % colours.length] : d2 > 0.45 ? colours[(i + 2) % colours.length] : '#5c6377';
       g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.fill();
     }
-    this.features(g, face, '#ffffff', 1.1, k); g.restore();
+    this.features(g, face, '#ffffff', 1.0, k * 0.85); g.restore();
   }
   features(g, face, colour, width, alpha) {
     if (!this.net) return;

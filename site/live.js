@@ -346,7 +346,7 @@ function hearts() {
 const stick = (p) => go(room.motion.at, [p.x / view.height - view.width / view.height / 2, p.y / view.height - 0.5]);
 const findSpot = (w) => { const [x, y] = go(undo(room.motion.at), w); return { x: (x + view.width / view.height / 2) * view.height, y: (y + 0.5) * view.height }; };
 // What someone turns into in each place, unless they picked something.
-const KINDS = { rock: 1, ice: 2, gold: 3, light: 4, stars: 5 }, SUITS = { neon: 4, warehouse: 4, parking: 4, arena: 4, studio: 2, bedroom: 5, rooftop: 5, garden: 5, festival: 5, beach: 5, ballroom: 3, theatre: 3, concerthall: 3, palace: 3, disco: 3, church: 3 };
+const KINDS = { rock: 1, ice: 2, gold: 3, light: 4, stars: 5, suit: 6 }, SUITS = { neon: 4, warehouse: 4, parking: 4, arena: 4, studio: 2, bedroom: 5, rooftop: 5, garden: 5, festival: 5, beach: 5, ballroom: 3, theatre: 3, concerthall: 3, palace: 3, disco: 3, church: 3 };
 function heroNow(dt) {
   hero.power = Math.min(1, Math.max(0, hero.power + (hero.on ? dt : -dt) / 1.1)); const f = found.face, W = view.width, H = view.height;
   if (f) { const at = [f[1].x / W, f[1].y / H, Math.hypot(f[10].x - f[152].x, f[10].y - f[152].y) / H, Math.atan2(f[454].y - f[234].y, f[454].x - f[234].x)]; if (Math.abs(at[3]) > 1.6) at[3] -= Math.sign(at[3]) * Math.PI; hero.at = at; }
@@ -365,7 +365,14 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
   // Going full screen takes the browser a moment. Whoever changed their mind in between is brought back.
   const on = !!(document.fullscreenElement || document.webkitFullscreenElement); if (!on || !document.body.classList.contains('full')) fill(false);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('full')) fill(false); if (e.key === 'f' && track && !e.target.closest?.('input, select, textarea')) $('full').click(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('full')) fill(false);
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+  if (e.key === 'f' && track) $('full').click();
+  else if (e.key === 'r' && !$('record').disabled) $('record').click();
+  else if (e.key === 'p' && !$('photo').disabled) $('photo').click();
+  else if (e.key === ' ' && !e.target.closest?.('button, a, summary') && !$('step').hidden) { e.preventDefault(); $('step').click(); }
+});
 // On the whole screen the buttons go away when nobody touches anything.
 let resting = 0; const wake = () => { document.body.classList.remove('rest'); clearTimeout(resting); resting = setTimeout(() => document.body.classList.add('rest'), 4000); };
 for (const n of ['pointermove', 'pointerdown', 'keydown']) document.addEventListener(n, wake, { passive: true });
@@ -431,7 +438,8 @@ function show(ms) {
     fx.sing(found.face, o);
   }
   if (state.mode === 'strings') { if (found.hands.length === 2) fx.strings(pen, found.hands, o); else found.hands.forEach((h) => fx.web(pen, h, o)); }
-  if (state.mode === 'ball') fx.ball(pen, found.hands, shapes, o);
+  const ballLights = [];
+  if (state.mode === 'ball') fx.ball(pen, found.hands, shapes, o, ballLights);
   if (state.mode === 'touch') fx.touch(pen, found.hands, o, note);
   if (state.mode === 'scan') fx.scan(pen, found.hands, found.face, o);
   if (state.mode === 'sparks') fx.sparks(found.hands, shapes, o, pen);
@@ -441,7 +449,7 @@ function show(ms) {
     if (hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
   }
   if (state.mode === 'fire' || state.mode === 'magic') { if (flowing === undefined) flowing = Flow.start(canvas); powers.flow = flowing; }
-  shine(powers.lights, W, H); powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
+  shine(ballLights.length ? [...powers.lights, ...ballLights] : powers.lights, W, H); powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
   if (state.mode === 'draw') {
     fx.cursor(pen, found.hands, shapes, o);
     if (show.last !== fresh) {

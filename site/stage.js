@@ -33,18 +33,60 @@ vec2 plates(vec2 p) { vec2 id = floor(p); float a = 9., b = 9., n = 0.; for (int
 vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
   float s = sin(-heroAt.w), k = cos(-heroAt.w); vec2 p = mat2(k, s, -s, k) * ((q - heroAt.xy) * vec2(size.x / size.y, 1.)) / heroAt.z; float y = dot(me, vec3(.299, .587, .114)), front = hero * 1.3 - length(p - vec2(0., 1.1)) / 6.5 - noise(p * 2.6) * .16; if (front <= 0.) return me;
   float full = smoothstep(0., .05, front), hot = (1. - smoothstep(.0, .11, front)) * step(hero, .995); vec3 c;
-  if (heroKind == 1) { // stone with something glowing under it
-    vec2 big = plates(p * 2.1 + .35 * vec2(noise(p * 3.), noise(p * 3. + 9.))), few = plates(p * 6.3); float h = min(big.x * 1.6, .5) + min(few.x, .2) * .5 + noise(p * 22.) * .07, bump = clamp((dFdx(h) + dFdy(h)) * size.y * heroAt.z * .055, -.5, .7);
-    float t = smoothstep(.04, .8, y); c = mix(vec3(.25, .22, .2), vec3(.74, .67, .6), t) * (.72 + .45 * big.y) * (.78 + .44 * noise(p * 30.)) * (1. + bump); float gapB = smoothstep(.0, .085, big.x), gapS = smoothstep(.0, .05, few.x);
-    c *= mix(.35, 1., gapB) * mix(.72, 1., gapS); c += vec3(1., .33, .05) * (1. - smoothstep(.0, .075, big.x)) * (.75 + 1.1 * pulse + .35 * sin(time * 2.2 + big.y * 9.)) + vec3(1., .75, .3) * (1. - smoothstep(.0, .022, big.x)) * .8;
-  } else if (heroKind == 2) { // ice
-    vec2 big = plates(p * 1.7 + noise(p * 2.) * .5); float t = smoothstep(.02, .75, y + (big.y - .5) * .22); c = mix(vec3(.05, .2, .42), vec3(.55, .85, 1.), t); c = mix(c, vec3(1.), smoothstep(.62, 1., t) * .8); c += (1. - smoothstep(.0, .03, big.x)) * vec3(.75, .93, 1.) * .7; c += step(.985, rnd(floor(p * 46.) + floor(time * 3.))) * .8; c += vec3(.4, .8, 1.) * pulse * .12;
-  } else if (heroKind == 3) { // gold
-    float t = clamp(sqrt(y) * .92 + .06 + .09 * sin(p.y * 5. + y * 14. + time * .7), 0., 1.); c = mix(vec3(.13, .055, .01), vec3(.86, .52, .1), smoothstep(.05, .5, t)); c = mix(c, vec3(1., .9, .55), smoothstep(.5, .82, t)); c = mix(c, vec3(1., .99, .93), smoothstep(.84, 1., t)); c += vec3(1., .8, .4) * pulse * .1 * t;
-  } else if (heroKind == 4) { // a picture made of light
-    float band = .72 + .28 * sin(q.y * size.y * 1.1 / max(1., size.y / 540.)), roll = smoothstep(.06, .0, abs(fract(q.y * .8 - time * .22) - .5)); c = glowColour * (.16 + 1.35 * smoothstep(.0, .8, y)) * band + glowColour * roll * .5 + vec3(1.) * smoothstep(.62, 1., y) * .35; c = mix(bg, c, .82 - .12 * sin(time * 23.) * sin(time * 7.)) + glowColour * (1. - smoothstep(.55, 1., m)) * .9;
-  } else { // the night sky
-    vec2 a = q * vec2(size.x / size.y, 1.); float n = noise(a * 3. + time * .05) * .6 + noise(a * 7. - time * .07) * .4, t = smoothstep(.1, .8, y); c = mix(vec3(.02, .02, .09), vec3(.42, .1, .6), smoothstep(.35, .75, n)) + vec3(.05, .35, .6) * smoothstep(.5, .85, noise(a * 4. + 5.)); for (int i = 0; i < 2; i++) { vec2 g = a * (26. + 24. * float(i)), id = floor(g); float r = rnd(id + float(i) * 9.); c += step(.86, r) * smoothstep(.28, .0, length(fract(g) - .5)) * (.55 + .45 * sin(time * (1. + 3. * r) + r * 40.)); } c += vec3(.5, .55, 1.) * t * t * .55 + vec3(.6, .5, 1.) * (1. - smoothstep(.5, 1., m)) * .7;
+  vec3 N = normalize(vec3(-dFdx(y) * 24., -dFdy(y) * 24., 1.)); float fres = pow(1. - smoothstep(.42, .98, m), 1.6);
+  if (heroKind == 1) { // volcanic basalt stone with glowing magma fissures
+    vec2 big = plates(p * 2.1 + .35 * vec2(noise(p * 3.), noise(p * 3. + 9.))), few = plates(p * 6.3);
+    float fbm = noise(p * 14.) * .6 + noise(p * 32.) * .4, h = min(big.x * 1.6, .5) + min(few.x, .2) * .45 + fbm * .1;
+    vec3 rockN = normalize(vec3(-dFdx(h) * size.y * heroAt.z * .09, -dFdy(h) * size.y * heroAt.z * .09, 1.));
+    float diff = clamp(dot(rockN, normalize(vec3(-.35, -.5, .8))), .25, 1.35), spec = pow(max(0., dot(rockN, normalize(vec3(.2, -.4, .9)))), 14.) * .22;
+    float t = smoothstep(.04, .82, y); c = mix(vec3(.16, .14, .13), vec3(.62, .56, .5), t) * (.7 + .42 * big.y) * (.76 + .48 * fbm) * diff + vec3(.75, .68, .62) * spec;
+    float gapB = smoothstep(.0, .09, big.x), gapS = smoothstep(.0, .05, few.x), heat = .78 + 1.15 * pulse + .35 * sin(time * 2.4 + big.y * 9.);
+    c *= mix(.28, 1., gapB) * mix(.7, 1., gapS);
+    c += vec3(.95, .24, .03) * (1. - smoothstep(.0, .085, big.x)) * heat + vec3(1., .62, .12) * (1. - smoothstep(.0, .042, big.x)) * heat + vec3(1., .92, .65) * (1. - smoothstep(.0, .018, big.x)) * .95;
+    c += vec3(1., .38, .08) * fres * .35;
+  } else if (heroKind == 2) { // translucent glacial crystal with subsurface scatter & Fresnel rim
+    vec2 big = plates(p * 1.7 + noise(p * 2.) * .45), fine = plates(p * 5.2);
+    float t = smoothstep(.02, .78, y + (big.y - .5) * .22);
+    vec3 deep = mix(vec3(.03, .16, .38), vec3(.14, .52, .78), t), sss = vec3(.22, .78, .96) * smoothstep(.18, .72, y) * .32;
+    float spec = pow(max(0., dot(N, normalize(vec3(-.3, -.5, .82)))), 22.) * .85;
+    c = mix(deep, vec3(.72, .93, 1.), smoothstep(.35, .92, t)) + sss + vec3(1.) * spec;
+    c += (1. - smoothstep(.0, .032, big.x)) * vec3(.8, .96, 1.) * .75 + (1. - smoothstep(.0, .022, fine.x)) * vec3(.55, .85, 1.) * .25;
+    c += step(.986, rnd(floor(p * 48.) + floor(time * 3.))) * .9 + vec3(.65, .92, 1.) * fres * .85 + vec3(.4, .8, 1.) * pulse * .14;
+  } else if (heroKind == 3) { // physically-inspired metallic gold reflecting the live room
+    vec3 env = room(clamp(q + N.xy * .18, 0., 1.), 3.); float envL = dot(env, vec3(.299, .587, .114));
+    float spec = pow(max(0., dot(N, normalize(vec3(-.25, -.45, .85)))), 18.), brushed = .04 * sin(p.y * 55. + noise(p * 8.) * 4.);
+    float t = clamp(sqrt(y) * .88 + .08 + brushed + .08 * sin(p.y * 5. + y * 12. + time * .7), 0., 1.);
+    vec3 gold = mix(vec3(.16, .07, .01), vec3(.88, .56, .12), smoothstep(.04, .48, t));
+    gold = mix(gold, vec3(1., .88, .48), smoothstep(.48, .82, t));
+    gold = mix(gold, vec3(1., .98, .88), smoothstep(.84, 1., t));
+    c = mix(gold, gold * (.65 + env * 1.15), .42) + vec3(1., .94, .72) * (spec * .55 + fres * (.35 + .35 * envL)) + vec3(1., .8, .4) * pulse * .12 * t;
+  } else if (heroKind == 4) { // volumetric chromatic hologram
+    float scan = .74 + .26 * sin(q.y * size.y * 1.15 / max(1., size.y / 540.)), roll = smoothstep(.06, .0, abs(fract(q.y * .85 - time * .25) - .5));
+    float jitter = step(.96, rnd(vec2(floor(q.y * 28.), floor(time * 14.)))) * .006;
+    float yR = dot(pic(clamp(q + vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
+    float yB = dot(pic(clamp(q - vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
+    vec3 holo = vec3(glowColour.r * (.16 + 1.35 * smoothstep(.0, .8, yR)), glowColour.g * (.16 + 1.35 * smoothstep(.0, .8, y)), glowColour.b * (.16 + 1.35 * smoothstep(.0, .8, yB)));
+    c = holo * scan + glowColour * roll * .55 + vec3(1.) * smoothstep(.62, 1., y) * .38;
+    c = mix(bg, c, .84 - .1 * sin(time * 23.) * sin(time * 7.)) + glowColour * fres * 1.05;
+  } else if (heroKind == 6) { // original comic multiverse suit: micro-hex weave, panel seams, halftone shadows & ink rim
+    vec2 g = p * vec2(18., 21.); vec2 h1 = fract(g) - .5, h2 = fract(g + .5) - .5;
+    float hexD = min(length(h1), length(h2)), weave = .88 + .18 * smoothstep(.34, .46, hexD);
+    float seam = smoothstep(.045, .012, abs(abs(p.x) - (.38 + max(0., p.y - .3) * .22))) + smoothstep(.05, .012, abs(p.y - .55 - abs(p.x) * .28));
+    bool accent = abs(p.x) > .42 + max(0., p.y - .3) * .22 || p.y < .52 + abs(p.x) * .28;
+    vec3 base = accent ? vec3(.86, .14, .22) : vec3(.1, .16, .34);
+    float shade = smoothstep(.08, .85, y), toon = (floor(shade * 3.5 + .25) + .35) / 3.85;
+    mat2 rot = mat2(.8, .6, -.6, .8); float dotH = length(fract(rot * q * size / 7.) - .5), rDot = sqrt(clamp(.7 - shade * 1.1, 0., .6)) * .55;
+    c = base * (.45 + .85 * toon) * weave;
+    c = mix(c, c * .52, smoothstep(rDot + .08, rDot - .08, dotH) * step(.02, rDot) * .7);
+    c = mix(c, vec3(.06, .06, .1), clamp(seam, 0., 1.) * .85);
+    c += vec3(1., .96, .9) * pow(max(0., dot(N, normalize(vec3(-.3, -.4, .85)))), 12.) * .45;
+    c = mix(c, glowColour * 1.15, fres * (.65 + .35 * pulse));
+  } else { // deep-space nebula with parallax stars & aurora rim
+    vec2 a = q * vec2(size.x / size.y, 1.), w = vec2(noise(a * 2.5 + time * .04), noise(a * 2.5 - time * .03 + 4.1));
+    float n = noise(a * 3.2 + w * 1.2 + time * .05) * .6 + noise(a * 7.5 - w * .8 - time * .06) * .4, t = smoothstep(.1, .82, y);
+    c = mix(vec3(.02, .02, .08), vec3(.46, .1, .64), smoothstep(.32, .74, n)) + vec3(.05, .42, .68) * smoothstep(.48, .86, noise(a * 4.2 + w + 5.));
+    for (int i = 0; i < 2; i++) { vec2 g = a * (26. + 26. * float(i)), id = floor(g), fv = fract(g) - .5; float r = rnd(id + float(i) * 9.); float tw = .55 + .45 * sin(time * (1.2 + 3.2 * r) + r * 40.); float star = smoothstep(.26, .0, length(fv)) + smoothstep(.04, .0, abs(fv.x)) * smoothstep(.28, .0, abs(fv.y)) * .45 + smoothstep(.04, .0, abs(fv.y)) * smoothstep(.28, .0, abs(fv.x)) * .45; c += step(.86, r) * star * tw; }
+    c += vec3(.52, .58, 1.) * t * t * .55 + vec3(.62, .48, 1.) * fres * .8;
   }
   return mix(me, c, full) + vec3(1., .55, .15) * hot * (heroKind == 1 || heroKind == 3 ? 1.2 : 0.) + vec3(.5, .8, 1.) * hot * (heroKind == 1 || heroKind == 3 ? 0. : 1.);
 }
@@ -105,14 +147,14 @@ void main() {
     }
     if (hat(f, 0.) < .5) me = clamp((me - tone.x) * tone.y, 0., 1.);
     if (hero > 0.) me = changed(me, bg, q, m);
-    // The room lights the people: its colour, how bright it is, and a rim from each side.
-    vec3 all = room(vec2(q.x, .4), 7.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
+    // The room lights the people from 4 directions: ambient tint, side rim lamps, and floor bounce light.
+    vec3 all = room(vec2(q.x, .38), 7.), floorB = room(vec2(q.x, .88), 6.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
     float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
-    me *= mix(vec3(1.), mix(vec3(1.), tint, .32) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .3 * light);
-    vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
-    float night = 1. - .85 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
-    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.7 * m + all * edge * .35) * night * light;
-    me = mix(me, room(b, 4.) * roomLight, edge * .22 * light);
+    me *= mix(vec3(1.), mix(vec3(1.), tint, .34) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .28 * light);
+    vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), up = soft(f - vec2(0., px.y), 1.5) - soft(f + vec2(0., px.y), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
+    float night = 1. - .82 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
+    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.75 * m + floorB * max(up, 0.) * .75 * m + all * edge * .36) * night * light;
+    me = mix(me, room(b, 4.) * roomLight, edge * .24 * light);
     c = mix(bg, me, m); }
   } else {
     float s = inside(f);
@@ -156,14 +198,22 @@ vec4 air(vec2 q, float who) {
     float L = float(i), g = 7. + L * 3.5; vec2 u = p * g; u.y += time * (2.4 + L * .7); u.x += sin(time * .8 + L * 2.) * .5; vec2 id = floor(u); float h = rnd(id + L * 17.); if (h > n * .6) continue;
     vec2 f = fract(u) - .5 - (vec2(rnd(id + 3.1), rnd(id + 5.7)) - .5) * .5; float t = time * (2. + 4. * h) + h * 40., s = sin(t), k = cos(t); f = mat2(k, s, -s, k) * f; f.y /= max(.18, abs(sin(t * 1.7)));
     float w = step(abs(f.x), .15) * step(abs(f.y), .1) * (i > 1 ? 1. - who : 1.); c = mix(c, party(rnd(id + 9.)) * (.6 + .5 * abs(sin(t))), w); a = max(a, w);
-  } else if (extra == 2) for (int i = 0; i < 3; i++) { // soft round lights
-    float L = float(i), g = 2.6 + L * 1.5; vec2 u = p * g + vec2(sin(time * .13 + L) * .8, -time * (.1 + .05 * L)); vec2 id = floor(u); float h = rnd(id + L * 11.); if (h > n) continue;
-    vec2 f = fract(u) - .5 - (vec2(rnd(id + 1.7), rnd(id + 4.2)) - .5) * .4; float r = .16 + .13 * rnd(id + 8.), d = length(f), w = smoothstep(r, r - .05, d) * (.55 + .45 * smoothstep(r - .09, r, d)) * (.5 + .5 * sin(time * (.6 + h) + h * 30.)); w *= i > 0 ? 1. - who : .6; c += party(h * 3. + .1) * w * .5;
+  } else if (extra == 2) for (int i = 0; i < 3; i++) { // optical lens bokeh with bright aperture rim
+    float L = float(i), g = 2.5 + L * 1.6; vec2 u = p * g + vec2(sin(time * .14 + L) * .85, -time * (.11 + .05 * L)); vec2 id = floor(u); float h = rnd(id + L * 11.); if (h > n) continue;
+    vec2 f = fract(u) - .5 - (vec2(rnd(id + 1.7), rnd(id + 4.2)) - .5) * .42; float r = .17 + .13 * rnd(id + 8.), d = length(f);
+    float disc = smoothstep(r, r - .04, d), rim = smoothstep(r - .07, r - .015, d) * disc;
+    float w = (disc * .48 + rim * .65) * (.55 + .45 * sin(time * (.65 + h) + h * 30.)) * (i > 0 ? 1. - who : .65);
+    c += party(h * 3. + .1) * w * .58;
   } else if (extra == 3) { float s = cloud(vec2(p.x * 2.2 - time * .16, p.y * 3. - time * .07)) * cloud(vec2(p.x * 3. + time * .11, p.y * 2.4)); s = smoothstep(.12, .5, s) * (.35 + .8 * smoothstep(.75, .0, q.y)) * n * 1.25 * (1. - .55 * who); return vec4(texture(scene, vec2(.5, .6)).rgb * .4 + textureLod(scene, uv, 0.).rgb * .3 + .22, min(.85, s)); }
   else if (extra == 4) for (int i = 0; i < 3; i++) { // sparkles
     float L = float(i), g = 6. + L * 4.; vec2 u = p * g; vec2 id = floor(u); float h = rnd(id + L * 13. + floor(time * .7 + rnd(id) * 5.) * 3.); if (h > n * .5) continue;
     vec2 f = abs(fract(u) - .5 - (vec2(rnd(id + 2.), rnd(id + 6.)) - .5) * .6); float t = fract(time * .7 + rnd(id) * 5.), k = sin(t * 3.1416), w = k * (.012 / (f.x * f.y * 40. + .012)) * smoothstep(.36 * k, 0., length(f)); c += vec3(1., .95, .82) * w;
-  } else if (extra == 5) { float d = length((q - vec2(1.05 + .1 * sin(time * .5), .3 + .4 * sin(time * .23))) * vec2(1.3, .8)), e = length((q - vec2(-.08 + .12 * sin(time * .37), .75 + .2 * cos(time * .31))) * vec2(1.4, .9)); c = (vec3(1., .42, .1) * smoothstep(.75, .0, d) * (.7 + .3 * sin(time * 1.3)) + vec3(1., .15, .35) * smoothstep(.6, .0, e) * (.6 + .4 * sin(time * .9 + 2.))) * n * 1.3; }
+  } else if (extra == 5) { // multi-band anamorphic film light leaks
+    float d = length((q - vec2(1.04 + .1 * sin(time * .5), .3 + .38 * sin(time * .23))) * vec2(1.3, .78));
+    float e = length((q - vec2(-.07 + .12 * sin(time * .37), .74 + .2 * cos(time * .31))) * vec2(1.35, .88));
+    float streak = exp(-abs(q.y - (.32 + .18 * sin(time * .41))) * 14.) * smoothstep(.9, .0, abs(q.x - .55));
+    c = (vec3(1., .46, .12) * smoothstep(.78, .0, d) * (.72 + .28 * sin(time * 1.3)) + vec3(1., .16, .38) * smoothstep(.64, .0, e) * (.62 + .38 * sin(time * .9 + 2.)) + vec3(.35, .75, 1.) * streak * .28) * n * 1.3;
+  }
   else if (extra == 7) for (int i = 0; i < 3; i++) { float L = float(i), g = 26. + L * 16.; vec2 u = vec2(p.x + p.y * .12, p.y) * vec2(g, 2.2 + L); u.y += time * (5.5 + L * 1.6) + rnd(vec2(floor(u.x), L)) * 9.; vec2 id = floor(u), f = fract(u); float w = step(rnd(id + L), n * .6) * smoothstep(.16, .0, abs(f.x - .5)) * smoothstep(0., .5, f.y) * smoothstep(1., .85, f.y); c += vec3(.72, .8, .95) * w * .34 * (i > 0 ? 1. - who : 1.); }
   else if (extra == 8) for (int i = 0; i < 5; i++) { float L = float(i), g = 5. + L * 3.4; vec2 u = p * g; u.y += time * (1. + .22 * L); u.x += sin(time * .6 + L * 1.7 + u.y * .4) * .5; vec2 id = floor(u); if (rnd(id + L * 7.) > n * .9) continue; float d = length(fract(u) - .5 - (vec2(rnd(id + 1.), rnd(id + 2.)) - .5) * .6); c += vec3(.95, .97, 1.) * smoothstep(.13, .02, d) * .85 * (i > 1 ? 1. - who : 1.); }
   return a > 0. ? vec4(c, a) : vec4(c, -1.);
@@ -187,6 +237,8 @@ void main() {
     if (blur != 0. && smear <= .01 && drawn == 0) {
       vec3 b = vec3(0.); for (int i = 0; i < 8; i++) { float a = float(i) * .7854; b += tap(warp(uv + vec2(cos(a), sin(a)) * px * abs(blur) * 1.7, zoom)).rgb; }
       b /= 8.; c = blur > 0. ? mix(c, b, min(1., .62 * blur + .2) * (1. - sharp * who)) : c + (c - b) * -blur;
+      // Subtle warm optical halation around bright highlights on colour film looks.
+      if (blur > .25 && mono < .5) { float hi = smoothstep(.68, 1., dot(b, vec3(.299, .587, .114))); c += vec3(1., .36, .14) * hi * min(.14, blur * .14); }
     }
     if (extra > 0 && extra != 6) { vec4 e = air(uv, who); c = e.a >= 0. ? mix(c, e.rgb, e.a) : 1. - (1. - clamp(c, 0., 1.)) * (1. - clamp(e.rgb, 0., 1.)); }
     float y = dot(c, vec3(.299, .587, .114));
@@ -198,7 +250,11 @@ void main() {
     c = lift + c * (top - lift);
     vec2 cell = floor(uv * size / max(1., 1.6 * unit));
     c += (rnd(cell + floor(time * 24.) * 17.3) - .5) * grain * 1.25 * (.55 + .45 * (1. - y)) * (1. - .4 * who);
-    if (lines > 0.) { c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit))); float roll = fract(uv.y * .9 + time * .11); c += lines * .22 * smoothstep(.0, .03, roll) * smoothstep(.09, .03, roll); }
+    if (lines > 0.) {
+      float roll = fract(uv.y * .9 + time * .11), band = smoothstep(.0, .03, roll) * smoothstep(.09, .03, roll);
+      if (band > .01 && lines > .08) c = mix(c, tap(warp(uv + vec2(.006 * band * sin(time * 90.), 0.), zoom)).rgb, .45);
+      c *= 1. - lines * step(.5, fract(uv.y * size.y / (4. * unit))); c += lines * .22 * band;
+    }
     if (extra == 6) { // scratches, hairs and dust, new ones twelve times a second
       float k = floor(time * 12.);
       for (int i = 0; i < 4; i++) { float L = float(i), x = rnd(vec2(floor(time * (.7 + L * .4)), L)) + (rnd(vec2(k, L)) - .5) * .006; if (rnd(vec2(k, L + 9.)) < extraPower * .85) c += (L < 2. ? .3 : -.24) * smoothstep(.0018, .0, abs(uv.x - x)) * (.4 + .6 * noise(vec2(uv.y * 9., k))); }

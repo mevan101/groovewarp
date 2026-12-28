@@ -203,3 +203,10 @@ test('a web aimed at the camera lands close by and big', async () => {
   const shot = (lean) => { const p = new Powers(), h = flat.map(([x, y]) => { const w = [x, y * Math.cos(lean), y * Math.sin(lean)]; return { x: 640 + w[0] * 1000, y: 600 + w[1] * 1000, z: 0, w }; }), o = { u: 1.3, W: 1280, H: 720, colours: ['#ff0000'], stick: (q) => q }; p.see('web', [h], ['open'], { ...o, now: 1 }); p.see('web', [h], ['horns'], { ...o, now: 2 }); const w = p.webs[0]; return { size: w.size, far: Math.hypot(w.to.x - h[0].x, w.to.y - h[0].y) }; };
   const up = shot(0), at = shot(1.4); assert.ok(at.size > up.size * 1.5, `${at.size} ${up.size}`); assert.ok(at.far < up.far * 0.7, `${at.far} ${up.far}`);
 });
+
+test('Transform settings include the original Comic suit option', async () => {
+  const { GROUPS } = await import('../site/lib/settings.js');
+  const heroPick = GROUPS.hero.find((c) => c.id === 'hero');
+  assert.ok(heroPick, 'hero control should exist');
+  assert.ok(heroPick.options.some(([k, v]) => k === 'suit' && v === 'Comic suit'));
+});
