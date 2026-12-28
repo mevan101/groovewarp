@@ -537,9 +537,9 @@ function toggleRecord() {
   const type = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), stream = view.captureStream(30);
   audio(); if (player || state.mode === 'touch') out.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   const parts = [], began = performance.now();
-  let r;
+  let r, chosen = type;
   try { r = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 }); }
-  catch { try { r = new MediaRecorder(stream); } catch { stream.getVideoTracks().forEach((t) => t.stop()); hint("Couldn't start recording in this browser."); return; } }
+  catch { chosen = ''; try { r = new MediaRecorder(stream); } catch { stream.getVideoTracks().forEach((t) => t.stop()); hint("Couldn't start recording in this browser."); return; } }
   recorder = r;
   const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`; if (s >= 60) r.stop(); }, 250);
   r.ondataavailable = (e) => e.data.size && parts.push(e.data);
@@ -547,7 +547,7 @@ function toggleRecord() {
     clearInterval(tick); recorder = null; $('clock').hidden = true; $('record').textContent = 'Record'; $('record').classList.remove('on');
     stream.getVideoTracks().forEach((t) => t.stop());
     if (!parts.length) { hint('Recording was too short to save. Try holding it a little longer.'); return; }
-    const mime = type || r.mimeType || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
+    const mime = r.mimeType || chosen || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', file = new File(parts, `groovewarp-live.${ext}`, { type: mime.split(';')[0] });
     if ($('take').src) URL.revokeObjectURL($('take').src);
     $('take').src = $('save').href = URL.createObjectURL(file); $('save').download = file.name; $('done').showModal(); $('take').play().catch(() => {});
     const t = state.track; $('credit').hidden = !t; if (t) $('credit').textContent = `Music: ${t.title} by ${t.by}, ${LICENCES[t.licence]}.${t.licence === 'by' ? ' Copy this line into your post: the maker asks for credit.' : ''}`;
