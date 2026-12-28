@@ -367,7 +367,7 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.body.classList.contains('full')) fill(false);
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || $('done').open || e.target.closest?.('input, select, textarea')) return;
   if (e.key === 'f' && track) $('full').click();
   else if (e.key === 'r' && !$('record').disabled) $('record').click();
   else if (e.key === 'p' && !$('photo').disabled) $('photo').click();
