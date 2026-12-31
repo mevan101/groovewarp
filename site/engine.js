@@ -221,7 +221,13 @@ const wordsFor = (size, line, lit, age, fx, font, inset) => ({ key: `${size}|${l
 const NOBODY = { people: [], bodies: [] };
 const LOOP = 24, LOOP_FPS = 12;
 export class Preview {
-  constructor(el) { this.stage = new Stage(el); this.run = 0; this.shots = []; this.faces = []; }
+  constructor(el) { this.screen = el; this.pen = el.getContext('2d', { alpha: false }); this.stage = new Stage(canvas()); this.run = 0; this.shots = []; this.faces = []; }
+  // After the graphics were taken away: a new stage, with everything that was on it to be made again. `onRevived` then asks for the show.
+  revive(now) {
+    if (now < (this.retry || 0)) return; this.retry = now + 1;
+    try { this.stage = new Stage(canvas()); } catch { return; } // not yet
+    this.room = this.own = this.about = null; this.worn = undefined; this.at = -1; this.onRevived?.();
+  }
   // The dancer who shows each scene until there is a video: one picture with every step of the dance in it.
   demo(sheet, { cols, count }) {
     this.run++; const w = sheet.width / cols, h = sheet.height / Math.ceil(count / cols);
@@ -289,6 +295,7 @@ export class Preview {
   // `music`: { beat, pulse, count, age } right now. Every eight beats it cuts, like the finished video will.
   tick(time, music) {
     if (!this.ready || !this.ask) return 0;
+    if (this.stage.lost) { this.revive(performance.now() / 1000); return 100; }
     const n = this.shots.length, k = this.first + Math.floor(time * LOOP_FPS), i = this.swing && n > 2 ? n - 1 - Math.abs((k % (2 * n - 2)) - (n - 1)) : k % n, s = this.shots[i];
     const { lines, font, inset, focus } = this.more, { size, fx, frameSize, place, title } = this.ask, all = this.ask.box, count = Math.max(0, music.count), phrase = Math.floor(count / 8), beat = count % 8, since = count > 7 && beat === 0 ? music.age : null;
     const titled = focus === 'title' || fx.titleStay === 'always' || phrase % 3 === 0 || !all, wide = this.today || focus || (titled && title && title.spot.at !== 'low');
@@ -302,7 +309,8 @@ export class Preview {
     }
     if (this.keeping && !own) view.place = null; // until it is ready, the room is shown as it is
     if (own) { view.room = own.room.lay(own.name, frameSize[0] / frameSize[1], time, 0.05, s.at || STILL); view.place = own.set; }
-    return this.stage.timed(() => paint(this.stage, { ...this.ask, ...view, time, shot, feet: this.keeping ? 0 : s.feet, words: line && !this.today && (focus === 'words' || !titled || (title?.spot.at !== 'low' || fx.wordsAt !== 'low')) ? wordsFor(size, { words: line }, Math.min(line.length, beat + 1), beat < line.length ? music.age : 9, fx, font, inset) : null, moment: { old: !this.today, beat: music.beat, pulse: music.pulse, since, cut: phrase, title: titled ? 1 : 0, age: titled && phrase % 3 === 0 && beat === 0 && focus !== 'title' ? music.age : 9 } }));
+    const cost = this.stage.timed(() => paint(this.stage, { ...this.ask, ...view, time, shot, feet: this.keeping ? 0 : s.feet, words: line && !this.today && (focus === 'words' || !titled || (title?.spot.at !== 'low' || fx.wordsAt !== 'low')) ? wordsFor(size, { words: line }, Math.min(line.length, beat + 1), beat < line.length ? music.age : 9, fx, font, inset) : null, moment: { old: !this.today, beat: music.beat, pulse: music.pulse, since, cut: phrase, title: titled ? 1 : 0, age: titled && phrase % 3 === 0 && beat === 0 && focus !== 'title' ? music.age : 9 } }));
+    const { screen: el, stage: { canvas: c } } = this; if (el.width !== c.width || el.height !== c.height) { el.width = c.width; el.height = c.height; } this.pen.drawImage(c, 0, 0); return cost;
   }
 }
 
@@ -398,6 +406,7 @@ async function work(job, { clips, song, bpm, silent, scene, place, shape, qualit
             pen.save(); pen.beginPath(); pen.arc(x, y, radius, 0, 7); pen.clip(); pen.drawImage(stage.canvas, 0, 0); pen.restore();
             pen.save(); pen.globalCompositeOperation = 'lighter'; pen.globalAlpha = 1 - e * 0.6; pen.strokeStyle = '#fff1d0'; pen.shadowColor = '#ff9d3c'; pen.shadowBlur = size[1] * 0.05; pen.lineWidth = Math.max(2, size[1] * 0.012 * (1 - e)); pen.beginPath(); pen.arc(x, y, radius, 0, 7); pen.stroke(); pen.restore();
           } else { paint(stage, { ...all, moment }); pen.drawImage(stage.canvas, 0, 0); }
+          if (stage.lost) throw new Error('This device took the graphics away part-way. Keep this page in front, close other apps, and try again.');
           if (!poster && (moment.title > 0.99 || n === Math.floor(frames / 2)) && moment.warp === 1 && moment.age > 0.5) poster = await new Promise((ok) => { flat.toBlob(ok, 'image/jpeg', 0.86); });
           if (n % 5 === 0) onPicture(flat);
           await pictures.add(time, 1 / FPS); n++;

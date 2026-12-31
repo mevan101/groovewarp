@@ -75,6 +75,15 @@ export class Motion {
   }
 }
 
+// A plain, evenly lit wall is easily taken for the sky or a big window, and would then get distant lights instead of the walls of the place.
+// So when most of what is upright looks "open", it counts as wall. A window in a wall stays a window. `was`: how much that held last time.
+export function plainWall({ w, h, kinds }, was = null, n = 8) {
+  let wall = 0, open = 0; for (let i = 0; i < w * h; i++) { wall += kinds[i * n]; open += kinds[i * n + 3]; }
+  const part = open / (wall + open + 1), k = Math.min(1, Math.max(0, (part - 0.4) / 0.2)), now = was == null ? k : was + (k - was) * 0.5;
+  if (now > 0.01) for (let i = 0; i < w * h; i++) { const o = kinds[i * n + 3], move = o * now; kinds[i * n] = Math.min(255, kinds[i * n] + move); kinds[i * n + 3] = o - move; }
+  return now;
+}
+
 // Where the walls meet the floor and the ceiling: { floor: [height at the middle, slope], ceiling: … }, null for what can't be seen.
 // `kinds` holds one number per dot and kind, in the order of KINDS.
 export function edges({ w, h, kinds }, n = 8) {

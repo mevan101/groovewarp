@@ -352,6 +352,18 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.reload(); await page.waitForFunction(() => document.querySelector('[name=scene]:checked')); assert.deepEqual(await now(), other);
       assert.deepEqual(seen.errors, []);
     },
+    async 'after the graphics are taken away both pages go on, and the camera can be turned off'() {
+      // Phones do this when somebody switches apps.
+      const watchGl = () => { window.graphics = []; const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { const g = get.call(this, t, ...a); if (g && t === 'webgl2' && !window.graphics.includes(g)) window.graphics.push(g); return g; }; };
+      const lose = (page) => page.evaluate(() => { const n = window.graphics.length; window.graphics.forEach((g) => g.getExtension('WEBGL_lose_context')?.loseContext()); return n; }), light = (page, id) => page.evaluate((id) => { const g = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext('2d'); g.drawImage(document.querySelector(id), 0, 0, 16, 16); return g.getImageData(0, 0, 16, 16).data.filter((_, i) => i % 4 < 3).reduce((a, b) => a + b, 0) / 768; }, id);
+      const page = await browser.newPage({ viewport: { width: 390, height: 800 } }); await page.addInitScript(watchGl); await page.addInitScript((w) => localStorage.setItem('live-wear', JSON.stringify([w])), BARE);
+      await page.goto(URL_); await page.waitForFunction(() => window.graphics.length); await page.waitForTimeout(2500); assert.ok(await light(page, '#preview') > 20); const had = await lose(page); await page.waitForFunction((n) => window.graphics.length > n, had, { timeout: 15_000 }); await page.waitForTimeout(2500); assert.ok(await light(page, '#preview') > 20, 'the preview shows the place again');
+      await page.goto(`${URL_}live.html`); await page.click('#camera'); await page.waitForSelector('#step:not([hidden])', { timeout: 60_000 }); await page.waitForTimeout(1500); const n = await lose(page); await page.waitForFunction((n) => window.graphics.length > n, n, { timeout: 15_000 });
+      // On a phone the picture stays in sight while something is picked.
+      await page.click('#tab-look'); await page.waitForTimeout(600); const box = await page.locator('#screen').boundingBox(); assert.ok(Math.abs(box.y) < 3 && box.height < 400, JSON.stringify(box));
+      await page.click('#off'); assert.ok(await page.isVisible('#gate')); assert.ok(await page.isDisabled('#record')); assert.ok(!await page.isVisible('#step'));
+      await page.click('#camera'); await page.waitForSelector('#step:not([hidden])', { timeout: 20_000 }); await page.close();
+    },
     async 'on a phone, a tab brings its controls into view under the picture'() {
       const [page] = await open({ viewport: { width: 390, height: 760 } });
       for (const id of ['wardrobe', 'effects', 'title', 'clips', 'video', 'music']) {

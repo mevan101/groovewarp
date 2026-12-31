@@ -1,5 +1,5 @@
 // Follows both hands, the face and everyone's outline. The work is done in look.js, beside the page where the browser can.
-const TROUBLE = "Couldn't load the tracker. Check your connection and try again.";
+const TROUBLE = "Couldn't load the hand tracker. Check your connection. It keeps trying by itself.";
 const roomy = async () => { try { return !!new OffscreenCanvas(1, 1).getContext('webgl2'); } catch { return false; } };
 
 async function beside(kind, tell) {

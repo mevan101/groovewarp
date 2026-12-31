@@ -21,6 +21,7 @@ import { Makeover } from './makeover.js';
 import { drawTitle, drawFrame, loadTitle, fontOf } from './title.js';
 import { hand } from './take.js';
 import { hitPicker } from './hit-picker.js';
+import { keepAwake } from './awake.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = (w = 2, h = 2) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -99,7 +100,7 @@ const placeName = () => (state.place === 'scene' ? placeFor(state.scene) : state
 let placing = 0;
 async function loadPlace() {
   const run = ++placing, name = placeName();
-  try { const p = name && await getPlace(name, view.width, view.height); if (run === placing) { state.set = p; if (!stage) poster(); } } catch (e) { if (run === placing) hint(e.message); }
+  try { const p = name && await getPlace(name, view.width, view.height); if (run === placing) { state.set = p; if (!stage) poster(); } } catch (e) { if (run === placing) notice(e.message); }
 }
 // Before the camera starts, the page shows the place you would step into.
 const poster = () => { if (state.set) pen.drawImage(state.set.draw(view.width, view.height, 0), 0, 0); };
@@ -118,7 +119,14 @@ $('era').onchange = () => setScene(SCENES.find((s) => s.id === $('era').value));
 const nextDecade = () => { const list = [...new Set(SCENES.map((s) => s.decade))], d = list[(list.indexOf(state.scene.decade) + 1) % list.length]; setScene(SCENES.find((s) => s.decade === d)); };
 const pickPlace = (v) => { state.place = v; loadPlace(); };
 $('places').append(card('where', 'scene', 'Suits the scene', thumbUrl('disco'), true, pickPlace), card('where', 'own', 'Where I am', null, false, pickPlace), ...PLACE_NAMES.map((n) => card('where', n, PLACE_LABELS[n].replace(/^an? /, '').replace(/^./, (x) => x.toUpperCase()), thumbUrl(n), false, pickPlace)));
-buildTabs($('tabs'), (id) => { state.tab = id; hint(); });
+// On a phone the controls lie under the picture. Opening a tab makes the picture smaller and keeps it in sight, so every change can be seen.
+const phone = matchMedia('(max-width: 980px) and (min-height: 501px), (max-width: 560px)'); let tuned = 0;
+new ResizeObserver(() => document.documentElement.style.setProperty('--screen', `${$('screen').offsetHeight}px`)).observe($('screen'));
+buildTabs($('tabs'), (id, tapped) => {
+  state.tab = id; hint(); if (!tapped || !phone.matches || !looping) return;
+  tuned = performance.now(); document.body.classList.add('tuning'); requestAnimationFrame(() => scrollTo({ top: document.querySelector('.panel').getBoundingClientRect().top + scrollY - $('screen').offsetHeight }));
+});
+addEventListener('scroll', () => { if (scrollY < 4 && performance.now() - tuned > 800) document.body.classList.remove('tuning'); }, { passive: true });
 const shows = []; let saving = 0;
 function ensureRoom() {
   if (!track || state.fx.way !== 'mine' || room.asked) return;
@@ -142,7 +150,7 @@ let fitting = 0;
 async function dressUp() {
   const run = ++fitting, year = state.scene.decade, next = outfit(state.scene, year + 5, 0, state.wear, state.mix, legs);
   slots({ scene: state.scene, year: year + 5, choice: state.wear, mix: state.mix });
-  if (stage && next.length) try { await (stage.dresser ||= new Dresser(stage)).load(next.filter((w) => !isCloth(w)).map((w) => w.id)); if (next.some(isCloth)) stage.tailor ||= new Tailor(stage); } catch (e) { if (run === fitting) hint(e.message); return; }
+  if (stage && next.length) try { await (stage.dresser ||= new Dresser(stage)).load(next.filter((w) => !isCloth(w)).map((w) => w.id)); if (next.some(isCloth)) stage.tailor ||= new Tailor(stage); } catch (e) { if (run === fitting) notice(e.message); return; }
   if (run === fitting) worn = next;
 }
 // Puts them on whoever is in the picture that was just handed to the stage.
@@ -163,9 +171,12 @@ function squared({ w, h, data, worn: cloth }) { const n = 256, person = new Uint
 setFx({}); setScene(state.scene, false);
 
 // Each tip goes away after a few seconds, so it doesn't sit in front of anyone's hands.
-let tip = '', tipAt = 0;
+let tip = '', tipAt = 0, told = '', toldTill = 0;
+// Something that went wrong stays long enough to be read, whatever the hands do meanwhile.
+function notice(text, seconds = 6) { told = text; toldTill = performance.now() + seconds * 1000; hint(); }
 function hint(text) {
   if (!looping) { $('hint').hidden = true; return; } // nothing may lie over the button that starts it
+  if (told && performance.now() < toldTill) { $('hint').hidden = false; if ($('hint').textContent !== told) $('hint').textContent = told; return; } told = '';
   if (!track) { $('hint').hidden = false; const t = trouble || (loaded < 1 ? `Getting the hand tracker: ${Math.round(loaded * 100)}%` : 'Starting the hand tracker'); if ($('hint').textContent !== t) $('hint').textContent = t; return; }
   const mode = MODES.find((m) => m[0] === state.mode), t = text ?? (alone && placeName() ? 'Step closer, so the camera can see you.' : found.hands.length >= mode[3] ? '' : mode[2]);
   if (t && t !== tip) { tip = t; tipAt = performance.now(); }
@@ -181,6 +192,10 @@ const getTracker = () => (getting ||= startTracker((k) => { loaded = k; hint(); 
   ensureRoom(); t.grow(); return t;
 }).catch((e) => { getting = null; throw e; }));
 if (!navigator.connection?.saveData && navigator.connection?.type !== 'cellular') setTimeout(() => getTracker().catch(() => {}), 200);
+// While the camera is on it keeps trying, so a moment without internet doesn't cost the hands for good.
+let trying = 0;
+const needTracker = () => { clearTimeout(trying); getTracker().catch((e) => { trouble = e.message; hint(); trying = setTimeout(() => { if (looping && !track) needTracker(); }, 6000); }); };
+addEventListener('online', () => { if (looping && !track) needTracker(); });
 function syncSize() {
   if (recorder || !video.videoWidth || !video.videoHeight) return false;
   const k = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight)), size = [video.videoWidth, video.videoHeight].map((n) => Math.max(2, Math.round((n * k) / 2) * 2));
@@ -191,11 +206,20 @@ function syncSize() {
   return true;
 }
 video.addEventListener('resize', () => { if (looping && syncSize()) newRoom(); });
+// Stops the camera or the video, and goes back to the start, where either can be picked.
+function letGo() { video.srcObject?.getTracks().forEach((t) => t.stop()); video.srcObject = null; video.pause(); video.removeAttribute('src'); if (videoUrl) { URL.revokeObjectURL(videoUrl); videoUrl = null; } }
+function turnOff(why = '') {
+  starting++; if (recorder) toggleRecord(); letGo(); looping = false; awake.free(); told = ''; if (document.body.classList.contains('full')) fill(false); document.body.classList.remove('tuning');
+  for (const b of [...$('gate').querySelectorAll('button, input'), $('flip')]) b.disabled = false;
+  $('photo').disabled = $('record').disabled = true; $('flip').hidden = $('off').hidden = true; $('gate').hidden = false; say($('gateNote'), why, !!why); overButtons(); hint(); poster();
+}
+$('off').onclick = () => turnOff();
+let running = false; const awake = keepAwake();
 async function begin(open) {
   const run = ++starting, buttons = [...$('gate').querySelectorAll('button, input'), $('flip')]; buttons.forEach((b) => { b.disabled = true; });
   try {
     await open();
-    if (run !== starting) return;
+    if (run !== starting) { if (!looping) letGo(); return; } // turned off before it had begun
     await video.play();
     if (!video.videoWidth || !video.videoHeight) await new Promise((ok) => video.addEventListener('loadedmetadata', ok, { once: true }));
     if (run !== starting) return;
@@ -203,12 +227,12 @@ async function begin(open) {
     syncSize();
     loadPlace(); dressUp(); newRoom(); fresh = seenAt = 0; say($('gateNote'), '');
     // The camera shows right away. The hands join as soon as their tracker is there.
-    getTracker().catch((e) => { trouble = e.message; hint(); });
-    $('gate').hidden = true; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; const first = !looping; looping = true; overButtons(); hint(); if (first) { watch(); requestAnimationFrame(show); }
+    needTracker(); awake.hold();
+    $('gate').hidden = true; $('off').hidden = false; $('off').textContent = video.srcObject ? 'Turn off' : 'Close'; $('photo').disabled = false; $('record').disabled = !window.MediaRecorder; $('flip').hidden = !video.srcObject; looping = true; overButtons(); hint(); if (!running) { running = true; watch(); requestAnimationFrame(show); }
   } catch (e) {
     if (run !== starting) return;
     const why = { NotAllowedError: 'The camera is blocked. Allow it for this site in your browser settings, then try again.', NotFoundError: 'No camera found. You can use a video instead.', NotReadableError: 'Another app is using the camera. Close it and try again.' }[e.name];
-    $('gate').hidden = false; say($('gateNote'), why || e.message || "Couldn't start. Try again.", true);
+    turnOff(why || e.message || "Couldn't start. Try again.");
   } finally { if (run === starting) buttons.forEach((b) => { b.disabled = false; }); }
 }
 const useCamera = (want = facing) => begin(async () => {
@@ -237,9 +261,9 @@ const useCamera = (want = facing) => begin(async () => {
     if (caps.whiteBalanceMode?.includes('continuous')) adv.whiteBalanceMode = 'continuous';
     if (Object.keys(adv).length) lens.applyConstraints({ advanced: [adv] }).catch(() => {});
   }
-  lens?.addEventListener('mute', () => { if (video.srcObject === stream) hint('Camera paused — waiting for video…'); });
-  lens?.addEventListener('unmute', () => { if (video.srcObject === stream) hint(); });
-  lens?.addEventListener('ended', () => { if (video.srcObject === stream) { $('gate').hidden = false; say($('gateNote'), 'The camera stopped. Tap Use camera to start it again.', true); } }, { once: true });
+  lens?.addEventListener('mute', () => { if (video.srcObject === stream) notice('The camera is paused. Another app may be using it.', 1e6); });
+  lens?.addEventListener('unmute', () => { if (video.srcObject === stream) notice('', 0); });
+  lens?.addEventListener('ended', () => { if (video.srcObject === stream) turnOff('The camera stopped. Start it again when it is free.'); }, { once: true });
 });
 $('camera').onclick = () => useCamera(facing);
 $('flip').onclick = () => { if (recorder) return; useCamera(facing === 'user' ? 'environment' : 'user'); };
@@ -316,7 +340,7 @@ async function watch() {
   let count = 0, counted = -1, lastTime = -1, misses = 0, wakeUp = null; const live = !!video.requestVideoFrameCallback;
   const tick = () => { count++; wakeUp?.(); video.requestVideoFrameCallback(tick); }; if (live) video.requestVideoFrameCallback(tick);
   for (;;) {
-    if (!track || document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) { await new Promise((r) => setTimeout(r, 120)); continue; }
+    if (!looping || !track || document.hidden || video.readyState < 2 || !video.videoWidth || !video.videoHeight) { await new Promise((r) => setTimeout(r, 120)); continue; }
     if (syncSize()) newRoom();
     // The same picture twice only costs time. A camera that stops telling about new ones is still looked at now and then.
     if (live && count === counted) { await new Promise((ok) => { const t = setTimeout(ok, 150); wakeUp = () => { clearTimeout(t); ok(); }; }); wakeUp = null; if (count === counted && !video.srcObject) continue; }
@@ -329,15 +353,18 @@ async function watch() {
       misses = 0;
     } catch (e) {
       console.warn(e);
-      if (++misses >= 2) { misses = 0; track?.close?.(); track = null; getting = null; getTracker().catch((err) => { trouble = err.message; hint(); }); }
+      if (++misses >= 2) { misses = 0; track?.close?.(); track = null; getting = null; needTracker(); }
       await new Promise((r) => setTimeout(r, 300)); continue;
     }
+    if (!looping) continue;
+    try {
     shapes = signs.see(found.hands, performance.now() / 1000); trace(found); fresh++; followRoom(); { const t = performance.now(); if (lookedAt) paced += (1000 / Math.max(1, t - lookedAt) - paced) * 0.12; lookedAt = t; }
     // Keep the very picture that was looked at, so outlines and people stay together.
     seen.getContext('2d').drawImage(cam, 0, 0); stage.picture(seen); stage.people(outline, true, 0.1); putOn(seen); seenAt = fresh;
     learnRoom();
     if (state.mode === 'trail') fx.remember(seen, outline, hues(performance.now() / 1000));
     act(performance.now() / 1000); hint();
+    } catch (e) { console.warn(e); } // one picture that goes wrong must not end the following for good
     await new Promise((r) => setTimeout(r));
   }
 }
@@ -396,9 +423,14 @@ function overButtons() {
 $('step').onclick = step;
 view.onclick = () => { if (state.mode !== 'world') step(); };
 let drag = null;
-view.addEventListener('pointerdown', (e) => { if (state.mode !== 'world' || !looping) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; view.setPointerCapture?.(e.pointerId); });
-view.addEventListener('pointermove', (e) => { if (!drag || drag.id !== e.pointerId) return; const r = view.getBoundingClientRect(); if (r.width && r.height) world.nudge((e.clientX - drag.x) / r.width, (e.clientY - drag.y) / r.height); drag.x = e.clientX; drag.y = e.clientY; });
-for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, (e) => { if (drag?.id === e.pointerId) drag = null; });
+// One finger or the mouse moves the world. Two fingers also zoom and turn it.
+const fingers = new Map(), grip = () => { const p = [...fingers.values()], q = p[1] || p[0]; return { x: (p[0].x + q.x) / 2, y: (p[0].y + q.y) / 2, far: p[1] ? Math.hypot(q.x - p[0].x, q.y - p[0].y) : 0, turn: p[1] ? Math.atan2(q.y - p[0].y, q.x - p[0].x) : 0 }; };
+view.addEventListener('pointerdown', (e) => { if (state.mode !== 'world' || !looping || fingers.size > 1) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = grip(); view.setPointerCapture?.(e.pointerId); });
+view.addEventListener('pointermove', (e) => {
+  if (!drag || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const r = view.getBoundingClientRect(), g = grip(), t = g.turn - drag.turn;
+  if (r.width && r.height) world.nudge((g.x - drag.x) / r.width, (g.y - drag.y) / r.height, g.far > 20 && drag.far > 20 ? g.far / drag.far : 1, Math.atan2(Math.sin(t), Math.cos(t))); drag = g;
+});
+for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, (e) => { if (fingers.delete(e.pointerId)) drag = fingers.size ? grip() : null; });
 view.addEventListener('wheel', (e) => { if (state.mode !== 'world' || !looping) return; e.preventDefault(); world.nudge(0, 0, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 // The picture on the whole screen. iPhones can't do that for a page, so there it fills the browser window.
 function fill(on) {
@@ -435,9 +467,13 @@ function shine(lights, W, H) {
   g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(outline, 0, 0, w, h);
   pen.save(); pen.globalCompositeOperation = 'color-dodge'; pen.globalAlpha = 0.14; pen.drawImage(lit, 0, 0, W, H); pen.globalCompositeOperation = 'soft-light'; pen.globalAlpha = 0.6; pen.drawImage(lit, 0, 0, W, H); pen.restore();
 }
+// Phones take the graphics away after switching apps. Everything that was made with them is made again.
+let retry = 0;
+function revive(ms) { if (ms < retry) return; retry = ms + 1000; try { const s = new Stage(canvas()); s.size(view.width, view.height); stage = s; newRoom(); dressUp(); seenAt = 0; } catch { /* not yet */ } }
 function show(ms) {
   requestAnimationFrame(show);
-  if (document.hidden || ms < next) return;
+  if (!looping || document.hidden || ms < next) return;
+  if (stage.lost) { revive(ms); film(view); return; } // the plain camera, until the graphics are back
   if (!fresh) { if (video.readyState > 1) { film(view); } return; } // until the tracker has had its first look
   const f = state.fx, now = ms / 1000, dt = Math.min(0.1, now - before); before = now;
   const W = view.width, H = view.height, u = Math.min(W, H) / 540, { beat, pulse } = musicNow(now), colours = hues(now), o = { u, dt, pulse, time: now, colours, amount: f.amount / 100, facePower: f.facePower / 100, mouth: f.mouth, fade: { slow: 10, fast: 2 }[f.fade] };
@@ -497,7 +533,7 @@ function show(ms) {
     if (!hero.on && shapes.includes('fist')) found.hands.forEach((h, i) => { if (shapes[i] === 'fist') { const c = middle(h[0], h[9]); glowAt(pen, c.x, c.y, palmSize(h) * (1.5 + 0.3 * pulse), colours[0], 0.65); } });
     if (hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
   }
-  if (state.mode === 'fire' || state.mode === 'magic') { if (flowing === undefined) flowing = Flow.start(canvas); powers.flow = flowing; }
+  if (state.mode === 'fire' || state.mode === 'magic') { if (flowing?.g.isContextLost()) flowing = undefined; if (flowing === undefined) flowing = Flow.start(canvas); powers.flow = flowing; }
   shine(ballLights.length ? [...powers.lights, ...ballLights] : powers.lights, W, H); powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
   if (state.mode === 'draw') {
     fx.cursor(pen, found.hands, shapes, o);
@@ -572,7 +608,7 @@ hits = hitPicker($('from-hit'), {
   },
 });
 $('hearing').append(...hits.listener()); hits.show();
-$('sources').replaceChildren(...Object.entries({ hit: 'Hits', room: 'Around you', track: 'Free music' }).map(([value, text], i) => {
+$('sources').replaceChildren(...Object.entries({ hit: 'Hits', room: 'Around you', track: 'Free or my own' }).map(([value, text], i) => {
   const l = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'source', value, checked: !i });
   r.onchange = () => { hits.hush(); for (const v of ['hit', 'room', 'track']) $(`from-${v}`).hidden = v !== value; }; l.append(r, text); return l;
 }));
@@ -591,9 +627,9 @@ function toggleRecord() {
   const parts = [], began = performance.now();
   let r, chosen = type;
   try { r = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 9e6 } : { videoBitsPerSecond: 9e6 }); }
-  catch { chosen = ''; try { r = new MediaRecorder(stream); } catch { stream.getVideoTracks().forEach((t) => t.stop()); hint("Couldn't start recording in this browser."); return; } }
+  catch { chosen = ''; try { r = new MediaRecorder(stream); } catch { stream.getVideoTracks().forEach((t) => t.stop()); notice("Couldn't start recording in this browser."); return; } }
   recorder = r;
-  const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')}`; if (s >= 60) r.stop(); }, 250);
+  const tick = setInterval(() => { const s = (performance.now() - began) / 1000; $('clock').textContent = `0:${String(Math.min(59, Math.floor(s))).padStart(2, '0')} of 1:00`; if (s >= 60) r.stop(); }, 250);
   r.ondataavailable = (e) => e.data.size && parts.push(e.data);
   r.onstop = () => {
     clearInterval(tick); recorder = null; $('clock').hidden = true; $('record').textContent = 'Record'; $('record').classList.remove('on');
@@ -607,13 +643,18 @@ function toggleRecord() {
     $('edit').hidden = !window.caches || performance.now() - began < 3000; // the editor needs two seconds of picture
     $('edit').onclick = async () => { if (await hand(file)) location.href = './?take'; else $('edit').textContent = "Couldn't pass it on. Save it first, then add it."; };
   };
-  r.start(500); $('clock').textContent = '0:00'; $('clock').hidden = false; $('record').textContent = 'Stop recording'; $('record').classList.add('on');
+  r.start(500); $('clock').textContent = '0:00 of 1:00'; $('clock').hidden = false; $('record').textContent = 'Stop recording'; $('record').classList.add('on');
 }
 $('record').onclick = toggleRecord;
 addEventListener('beforeunload', (e) => { if (recorder) e.preventDefault(); }); // leaving now would lose the recording
 $('again').onclick = () => $('done').close();
 $('done').onclose = () => $('take').pause();
-$('photo').onclick = () => view.toBlob((b) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: 'groovewarp-photo.jpg' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', 0.94);
+// On an iPhone a download lands in Files, where few people look. Its own sheet has "Save Image".
+const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+$('photo').onclick = () => view.toBlob((b) => {
+  const file = new File([b], 'groovewarp-photo.jpg', { type: 'image/jpeg' }); if (apple && navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}, 'image/jpeg', 0.94);
 
 // Until this file has loaded, a tap would be lost.
 $('camera').disabled = $('file').disabled = false;

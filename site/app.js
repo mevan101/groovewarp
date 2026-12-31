@@ -13,6 +13,7 @@ import { buildControls, buildPresets, buildTabs, buildWardrobe, card, fillRange,
 import { hitPicker } from './hit-picker.js';
 import { Player } from './player.js';
 import { receive } from './take.js';
+import { keepAwake } from './awake.js';
 
 const $ = (id) => document.getElementById(id);
 const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -25,7 +26,7 @@ const last = stored('project') || {};
 const state = { videos: [], at: 0, song: null, track: null, hit: null, picked: false, source: 'track', scene: null, place: 'scene', shape: 'original', busy: false, uploads: 0, tab: 'music', wear: tidyWear(last.wear), who: 0, mix: 0, fx: tidy(last.fx || stored('settings')) };
 // Seconds of work for each second of video, learned from the last one made on this device.
 let pace = Number(stored('speed')) || 0; // seconds of work for one second of video, as it went last time
-const player = new Player();
+const player = new Player(), awake = keepAwake();
 
 const say = (el, text, bad = false) => { el.textContent = text; el.classList.toggle('bad', bad); };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -84,11 +85,12 @@ async function showPreview() {
     say($('previewNote'), !place || demo ? '' : monitor.error ? monitor.error.message : !monitor.box ? 'Nobody is close enough to the camera to move, so it keeps its own background.' : monitor.keeping && state.fx.keep === 'auto' ? `Someone here is partly hidden, by a table for example, so your own room changes to ${year} around them. Under Place you can swap it for a new place.` : '', !!monitor.error);
   } catch (e) { if (run === wanted) { $('previewWrap').classList.remove('wait'); say($('previewNote'), e.message, true); } }
 }
+const newMonitor = () => { const m = new Preview($('preview')); m.onRevived = showPreview; return m; };
 let sheet = null;
 async function openDemo() {
   $('today').hidden = true;
   sheet ||= (async () => { const i = new Image(); i.src = new URL('./places/dancer.webp', import.meta.url).href; await i.decode(); return i; })();
-  try { const i = await sheet; if (state.videos.length || state.uploads) return; monitor ||= new Preview($('preview')); monitor.demo(i, { cols: 6, count: 24 }); await showPreview(); } catch (e) { sheet = null; say($('previewNote'), e.message?.includes('decode') ? "Couldn't load the dancer. Check your connection." : e.message, true); }
+  try { const i = await sheet; if (state.videos.length || state.uploads) return; monitor ||= newMonitor(); monitor.demo(i, { cols: 6, count: 24 }); await showPreview(); } catch (e) { sheet = null; say($('previewNote'), e.message?.includes('decode') ? "Couldn't load the dancer. Check your connection." : e.message, true); }
 }
 let shown = null;
 async function openPreview() {
@@ -97,7 +99,7 @@ async function openPreview() {
   fetchClothes(Array.from({ length: 8 }, (_, i) => i).flatMap((who) => wearNow()(who).map((w) => w.id).filter((id) => ITEMS[id].slot !== 'body'))).catch(() => {}); // so the first look is a dressed one
   say($('previewNote'), c.photo ? 'Finding the people in the photo' : 'Finding the people');
   try {
-    monitor ||= new Preview($('preview'));
+    monitor ||= newMonitor();
     if (await monitor.open(c, () => { buildWho(); samplesSoon(); refresh(); })) { buildWho(); await showPreview(); }
   } catch (e) { if (shown === c) { $('previewWrap').classList.remove('wait'); say($('previewNote'), e.message, true); } }
 }
@@ -112,7 +114,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let next = 0;
 requestAnimationFrame(function step(now) {
   requestAnimationFrame(step);
-  if (document.hidden || state.busy || !monitor?.ready || (now < next && !samples.length)) return;
+  if (document.hidden || state.busy || !monitor?.ready || (now < next && !samples.length && !monitor.stage.lost)) return;
   if (samples.length) { const [c, fx] = samples[0]; if (monitor.sample(monitor.clip ? fx : { ...fx, size: fx.size * 0.8 }, frameMaker(fx), c)) samples.shift(); }
   const calm = still && !player.on;
   // A slow device gets fewer pictures a second, so the page stays quick to the touch.
@@ -147,6 +149,7 @@ function keep() {
 }
 const arrows = () => { $('undo').disabled = !past.length; $('redo').disabled = !ahead.length; };
 function step(from, to) {
+  if (state.busy) return;
   clearTimeout(keeping); const now = JSON.stringify(project()); if (now !== steady && from === past) { past.push(steady); steady = now; } // a change that hadn't settled yet
   if (!from.length) return; to.push(steady); steady = from.pop(); restore(JSON.parse(steady)); store('project', JSON.parse(steady)); arrows();
 }
@@ -353,6 +356,7 @@ const clipSay = (text, bad = false) => { say($('dropNote'), text, bad); say($('c
 const PROMISE = $('dropNote').textContent, LIMIT = $('clipNote').textContent;
 let filming = 0;
 async function takeClips(list) {
+  if (state.busy) return; // the video being made needs its clips as they are
   const room = MAX_CLIPS - state.videos.length, files = [...list].slice(0, Math.max(0, room)); if (!list.length) return;
   if (!files.length) return clipSay(`That's already ${MAX_CLIPS} clips. Remove one first.`, true);
   const run = ++filming, first = !state.videos.length, wrong = [];
@@ -406,7 +410,7 @@ function dropClip() {
 
 let songs = 0;
 async function takeSong(files) {
-  const file = files[0]; if (!file) return;
+  const file = files[0]; if (!file || state.busy) return;
   const run = ++songs, drop = $('songDrop'), note = drop.querySelector('span');
   state.uploads++; stopPlaying(); close(state.song); state.song = null; drop.classList.remove('ready'); drop.querySelector('b').textContent = file.name; say(note, 'Reading the file'); refresh();
   try {
@@ -466,12 +470,14 @@ function surprise() {
 }
 
 let stopped = false;
+// Nothing can be changed or taken away while the video is made from it.
+const hold = (on) => { for (const e of document.querySelectorAll('.pages, .transport, .strip, .time, #scenes')) e.inert = on; };
 async function make() {
-  stopPlaying(); state.busy = true; stopped = false; refresh();
+  stopPlaying(); hits.hush(); state.busy = true; hold(true); stopped = false; refresh();
   $('stop').hidden = $('bar').hidden = false; $('make').hidden = true;
   $('bar').value = 0; say($('status'), 'Getting ready');
   // Phones stop the work if the screen goes dark.
-  const lock = await navigator.wakeLock?.request('screen').catch(() => null);
+  awake.hold();
   const began = performance.now(), quality = Number($('quality').value), making = $('making'), pen = making.getContext('2d');
   try {
     const scene = state.scene, year = $('year').value, track = state.source === 'track' ? state.track : null, silent = state.source === 'tap' || $('sound').value === 'later';
@@ -503,7 +509,7 @@ async function make() {
     if (!stopped) say($('status'), e.message, true);
   } finally {
     $('stop').hidden = $('bar').hidden = making.hidden = true; $('make').hidden = false;
-    lock?.release().catch(() => {});
+    hold(false); awake.free();
   }
 }
 
@@ -516,7 +522,7 @@ $('ticks').replaceChildren(...[1920, 1940, 1960, 1980, 2000, 2020].map((y) => {
 seg($('shapes'), 'shape', { original: 'As filmed', tall: 'Tall', square: 'Square', wide: 'Wide' }, (v) => { state.shape = v; showPreview(); keep(); });
 seg($('sources'), 'source', { hit: 'Famous hits', track: 'Free music', file: 'My song', tap: 'Beat' }, useSource); $('hearing').append(...hits.listener()); hits.show();
 // On a phone the controls sit under the preview, so opening a tab also brings it into view.
-const panel = document.querySelector('.panel'), phone = matchMedia('(max-width: 980px)');
+const panel = document.querySelector('.panel'), phone = matchMedia('(max-width: 980px) and (min-height: 501px), (max-width: 560px)');
 new ResizeObserver(() => document.documentElement.style.setProperty('--screen', `${$('previewWrap').offsetHeight}px`)).observe($('previewWrap'));
 let focus = 'title'; // on the Words tab: the title or the words on the beat, whichever was touched last
 const showTab = buildTabs($('tabs'), (id, tapped) => {
@@ -563,8 +569,8 @@ $('today').onclick = () => { const on = $('today').getAttribute('aria-pressed') 
 addEventListener('beforeunload', (e) => { if (state.busy) e.preventDefault(); });
 $('copy').onclick = async () => {
   $('describe').select();
-  await navigator.clipboard.writeText($('describe').value);
-  $('copy').textContent = 'Copied';
+  let ok = true; try { await navigator.clipboard.writeText($('describe').value); } catch { ok = document.execCommand('copy'); }
+  $('copy').textContent = ok ? 'Copied' : 'Press and hold the text to copy it';
   setTimeout(() => { $('copy').textContent = 'Copy description'; }, 2000);
 };
 for (const id of ['place', 'changeHair', 'changeSetting']) $(id).oninput = describe;

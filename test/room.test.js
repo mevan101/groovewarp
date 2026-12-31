@@ -47,3 +47,10 @@ test('a place meets the room at the floor, and stays put when the camera moves',
 });
 
 test('every place knows where its floor begins', () => { assert.deepEqual(Object.keys(LINES).sort(), Object.keys(PLACES).sort()); for (const [n, [c, f]] of Object.entries(LINES)) assert.ok(c < f && f < 0.9, n); });
+
+test('a plain wall that looks like the sky counts as wall, and a window in a wall stays a window', async () => {
+  const { plainWall } = await import('../site/lib/room.js'), w = 20, h = 10;
+  const room = (open) => { const kinds = new Uint8Array(w * h * 8); for (let i = 0; i < w * h; i++) kinds[i * 8 + (i < w * h * open ? 3 : 0)] = 240; return { w, h, kinds }; };
+  const plain = room(0.9); assert.equal(plainWall(plain), 1); assert.deepEqual([plain.kinds[0], plain.kinds[3]], [240, 0]);
+  const window = room(0.25); assert.equal(plainWall(window), 0); assert.equal(window.kinds[3], 240);
+});

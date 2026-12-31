@@ -314,6 +314,8 @@ export class Stage {
     this.masks = [this.target(512, 512, true), this.target(512, 512, true)];
     this.keys = {};
   }
+  // Phones take the graphics memory away, for example after switching apps. Whoever draws with this then has to make a new one.
+  get lost() { return this.g.isContextLost(); }
   program(frag, vert = VERT) {
     const { g } = this, p = g.createProgram();
     for (const [type, src] of [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, frag]]) {
