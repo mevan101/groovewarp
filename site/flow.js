@@ -54,7 +54,12 @@ export class Flow {
   }
   constructor(canvas, deferred = false) {
     const g = this.g = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' });
-    if (!g || !(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'))) throw new Error('No flowing effects here');
+    const dbg = g?.getExtension('WEBGL_debug_renderer_info');
+    const renderer = g ? g.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : g.RENDERER) || '' : '';
+    if (!g || /swiftshader|llvmpipe|software|basic render/i.test(renderer) || !(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'))) {
+      g?.getExtension('WEBGL_lose_context')?.loseContext();
+      throw new Error('No flowing effects here');
+    }
     this.canvas = canvas; this.fine = 1; this.spots = []; this.busy = 0; this.parts = {}; this.ready = false;
     this._build = (v, f) => {
       const p = g.createProgram(), sh = []; for (const [kind, code] of [[g.VERTEX_SHADER, v], [g.FRAGMENT_SHADER, f]]) { const s = g.createShader(kind); g.shaderSource(s, code); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); g.attachShader(p, s); sh.push(s); }
