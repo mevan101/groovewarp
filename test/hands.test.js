@@ -316,3 +316,25 @@ test('Effects.sparks handles Map and legacy Array state and preserves identity o
   assert.ok(e.rings.length === 1 && e.bits.length > 0, 'legacy array was should trigger fist-to-open burst');
   assert.ok(e.was instanceof Map);
 });
+
+test('Effects.mirror extracts distinct 3rd vertices and batches fills into <=6 draw calls', () => {
+  const e = new Effects();
+  e.net = {
+    TESSELATION: [
+      [0, 1], [0, 2], [1, 2], // reversed edge order where T[i+1][1] would still work
+      [0, 1], [2, 1], [2, 0], // edge where T[i+1][1] === T[i][1] (would have been degenerate!)
+    ],
+    LEFT_EYE: [], RIGHT_EYE: [], LEFT_EYEBROW: [], RIGHT_EYEBROW: [], LIPS: [],
+  };
+  const face = Array.from({ length: 468 }, () => ({ x: 100, y: 100, z: 0 }));
+  face[0] = { x: 10, y: 10, z: 0 }; face[1] = { x: 40, y: 10, z: 0 }; face[2] = { x: 25, y: 40, z: 0.05 };
+  face[234] = { x: 0, y: 100, z: 0 }; face[454] = { x: 200, y: 100, z: 0 };
+  let fills = 0, moves = 0;
+  const g = {
+    save() {}, restore() {}, beginPath() {}, closePath() {},
+    moveTo() { moves++; }, lineTo() {}, fill() { fills++; }, stroke() {},
+  };
+  e.mirror(g, face, { colours: ['#ff0', '#0ff', '#f0f'], pulse: 0.2, time: 1, facePower: 1 });
+  assert.equal(moves, 2, 'both non-degenerate triangles should be drawn');
+  assert.ok(fills >= 1 && fills <= 6, `expected batched fills (<=6), got ${fills}`);
+});

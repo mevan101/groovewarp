@@ -244,22 +244,39 @@ export class Effects {
     g.restore();
   }
 
-  // The face covered in little 3D-lit disco-ball mirrors that genuinely flash as you turn.
+  // The face covered in little 3D-lit disco-ball mirrors, batched into 6 fill passes instead of 850+ individual draws.
   mirror(g, face, { colours, pulse, time, facePower: k }) {
     if (!this.net) return;
-    const T = this.net.TESSELATION; g.save(); g.lineWidth = 0.5;
+    const T = this.net.TESSELATION; g.save();
     const l1x = Math.cos(time * 1.4), l1y = Math.sin(time * 0.9) * 0.6, l1z = 0.7;
     const l2x = -Math.sin(time * 1.1), l2y = -0.5, l2z = 0.7;
-    // The outline list holds each triangle as three edges in a row.
+    const buckets = [
+      { fill: '#5c6377', alpha: 0.45 * k, tris: [] },
+      { fill: '#8892aa', alpha: 0.62 * k, tris: [] },
+      { fill: colours[0], alpha: 0.68 * k, tris: [] },
+      { fill: colours[1 % colours.length], alpha: 0.72 * k, tris: [] },
+      { fill: colours[2 % colours.length], alpha: 0.74 * k, tris: [] },
+      { fill: '#ffffff', alpha: 0.96 * k, tris: [] },
+    ];
     for (let i = 0; i + 2 < T.length; i += 3) {
-      const [a, b, c] = [T[i][0], T[i][1], T[i + 1][1]].map((n) => face[n]); if (!a || !b || !c) continue;
-      const ux = b.x - a.x, uy = b.y - a.y, uz = (b.z - a.z) * 180, vx = c.x - a.x, vy = c.y - a.y, vz = (c.z - a.z) * 180;
+      const ia = T[i][0], ib = T[i][1];
+      const ic = T[i + 1][0] !== ia && T[i + 1][0] !== ib ? T[i + 1][0]
+        : T[i + 1][1] !== ia && T[i + 1][1] !== ib ? T[i + 1][1]
+        : T[i + 2][0] !== ia && T[i + 2][0] !== ib ? T[i + 2][0] : T[i + 2][1];
+      if (ic === ia || ic === ib) continue;
+      const a = face[ia], b = face[ib], c = face[ic]; if (!a || !b || !c) continue;
+      const ux = b.x - a.x, uy = b.y - a.y, uz = ((b.z || 0) - (a.z || 0)) * 180, vx = c.x - a.x, vy = c.y - a.y, vz = ((c.z || 0) - (a.z || 0)) * 180;
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, n = Math.hypot(nx, ny, nz) || 1;
       const d1 = Math.max(0, (nx * l1x + ny * l1y + Math.abs(nz) * l1z) / n), d2 = Math.max(0, (nx * l2x + ny * l2y + Math.abs(nz) * l2z) / n);
-      const spec = Math.max(d1 ** 5, d2 ** 5), hot = spec > 0.76 - 0.14 * pulse;
-      g.globalAlpha = (hot ? 0.96 : 0.22 + 0.55 * Math.max(d1, d2)) * k;
-      g.fillStyle = hot ? '#ffffff' : d1 > d2 && d1 > 0.48 ? colours[i % colours.length] : d2 > 0.45 ? colours[(i + 2) % colours.length] : '#5c6377';
-      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.fill();
+      const spec = Math.max(d1 ** 5, d2 ** 5);
+      const idx = spec > 0.76 - 0.14 * pulse ? 5 : d1 > d2 && d1 > 0.48 ? 2 + (i % 2) : d2 > 0.45 ? 4 : Math.max(d1, d2) > 0.3 ? 1 : 0;
+      buckets[idx].tris.push(a, b, c);
+    }
+    for (const { fill, alpha, tris } of buckets) {
+      if (!tris.length) continue;
+      g.globalAlpha = alpha; g.fillStyle = fill; g.beginPath();
+      for (let j = 0; j < tris.length; j += 3) { g.moveTo(tris[j].x, tris[j].y); g.lineTo(tris[j + 1].x, tris[j + 1].y); g.lineTo(tris[j + 2].x, tris[j + 2].y); g.closePath(); }
+      g.fill();
     }
     this.features(g, face, '#ffffff', 1.0, k * 0.85); g.restore();
   }

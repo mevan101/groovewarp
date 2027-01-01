@@ -36,16 +36,36 @@ const PARTS = {
 export class Flow {
   // Null where the graphics can't do it. The page then draws its simpler flames.
   static start(make) { try { return new Flow(make()); } catch (e) { console.warn(e); return null; } }
-  constructor(canvas) {
+  // Compiles shaders across macrotasks so selecting Fire/Magic never stalls the main thread or tracker.
+  static async startAsync(make) {
+    try {
+      const f = new Flow(make(), true);
+      const yieldTick = () => new Promise((r) => setTimeout(r, 0));
+      for (const [n, src] of Object.entries(PARTS)) {
+        if (f.g.isContextLost()) return null;
+        f.parts[n] = f._build(VERT, FRAG + src);
+        await yieldTick();
+      }
+      if (f.g.isContextLost()) return null;
+      f.spot = f._build(SPOT_VERT, SPOT);
+      f.ready = true;
+      return f;
+    } catch (e) { console.warn(e); return null; }
+  }
+  constructor(canvas, deferred = false) {
     const g = this.g = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'high-performance' });
     if (!g || !(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'))) throw new Error('No flowing effects here');
-    this.canvas = canvas; this.fine = 1; this.spots = []; this.busy = 0;
-    const build = (v, f) => {
+    this.canvas = canvas; this.fine = 1; this.spots = []; this.busy = 0; this.parts = {}; this.ready = false;
+    this._build = (v, f) => {
       const p = g.createProgram(), sh = []; for (const [kind, code] of [[g.VERTEX_SHADER, v], [g.FRAGMENT_SHADER, f]]) { const s = g.createShader(kind); g.shaderSource(s, code); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); g.attachShader(p, s); sh.push(s); }
       g.bindAttribLocation(p, 0, 'p'); g.bindAttribLocation(p, 1, 'spot'); g.bindAttribLocation(p, 2, 'what'); g.linkProgram(p); sh.forEach((s) => g.deleteShader(s)); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
       return { p, u: Object.fromEntries(['a', 'b', 'dot1', 'dt', 'k', 't', 'fade', 'cool', 'size'].map((n) => [n, g.getUniformLocation(p, n)])) };
     };
-    this.parts = Object.fromEntries(Object.entries(PARTS).map(([n, f]) => [n, build(VERT, FRAG + f)])); this.spot = build(SPOT_VERT, SPOT);
+    if (!deferred) {
+      this.parts = Object.fromEntries(Object.entries(PARTS).map(([n, f]) => [n, this._build(VERT, FRAG + f)]));
+      this.spot = this._build(SPOT_VERT, SPOT);
+      this.ready = true;
+    }
     this.quad = g.createVertexArray(); g.bindVertexArray(this.quad); g.bindBuffer(g.ARRAY_BUFFER, this.quadBuf = g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     this.many = g.createVertexArray(); g.bindVertexArray(this.many); g.bindBuffer(g.ARRAY_BUFFER, this.list = g.createBuffer()); this.buf = new Float32Array(400 * 8); g.bufferData(g.ARRAY_BUFFER, this.buf.byteLength, g.DYNAMIC_DRAW); for (const [i, at] of [[1, 0], [2, 16]]) { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, 4, g.FLOAT, false, 32, at); }
   }

@@ -41,6 +41,7 @@ body.full { overflow: hidden; }
 body.full .screen { position: fixed; inset: 0; z-index: 20; border-radius: 0; background: #000; }
 body.full #show { width: 100vw; height: 100dvh; max-height: none; object-fit: contain; }
 body.full .over { left: max(14px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); }
+body.full button.off, body.full .rec { right: max(14px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); }
 body.full .go { position: fixed; z-index: 21; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(460px, 92vw); margin: 0; padding: 0; border: 0; background: none; }
 body.full .go .quiet { background: rgb(0 0 0 / .6); color: #fff; }
 body.full .hint { bottom: 92px; }

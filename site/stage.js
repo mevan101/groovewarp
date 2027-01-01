@@ -25,7 +25,7 @@ float body(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod
 float soft(vec2 q, float lod) { return max(body(q, lod), hat(q, lod > 0. ? lod + 2. : 0.)); }
 vec2 worldAt(vec2 q) { float asp = size.x / size.y, s = sin(world.w), c = cos(world.w); vec2 p = mat2(c, -s, s, c) * ((q - .5) * vec2(asp, 1.) / world.z); if (world == vec4(0., 0., 1., 0.)) return q; p = p / vec2(asp, 1.) + .5 + world.xy; return 1. - abs(1. - mod(p, 2.)); } // past its edge the place goes on mirrored
 vec3 room(vec2 q, float lod) { q = worldAt(q); return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
-float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 12; i++) { float a = float(i) * .5236; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 12.; }
+float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 8; i++) { float a = float(i) * .7854; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 8.; }
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
 // Broken plates: how far to the nearest crack, and a number for each plate.
@@ -96,10 +96,10 @@ vec3 changed(vec3 me, vec3 bg, vec2 q, vec2 f, float m) {
 float person(vec2 q) {
   float m = body(q, 0.), near = bare > 0. ? body(q, 3.) : m;
   if (m < 0.03 || min(m, near) > 0.97) return m;
-  vec3 me = pic(q, 0.), one = vec3(0.); vec2 px = 2.2 / vec2(256.); float sum = 0., all = 0., n = .001;
-  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+  vec3 me = pic(q, 0.), one = vec3(0.); vec2 px = 3.2 / vec2(256.); float sum = 0., all = 0., n = .001;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 d = vec2(x, y); vec3 a = pic(q + d * px, 1.), c = a - me; float b = body(q + d * px, 0.);
-    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.18); sum += w * b; all += w; b = max(0., b - .6); one += a * b; n += b;
+    float w = exp(-dot(c, c) * 75. - dot(d, d) * 0.25); sum += w * b; all += w; b = max(0., b - .6); one += a * b; n += b;
   }
   m = sum / all; if (bare <= 0.) return m;
   // It is known what the empty room looks like there, so every doubtful dot is compared with that and with the person.
@@ -149,14 +149,16 @@ void main() {
     }
     if (hat(f, 0.) < .5) me = clamp((me - tone.x) * tone.y, 0., 1.);
     if (hero > 0.) me = changed(me, bg, q, f, m);
-    // The room lights the people from 4 directions: ambient tint, side rim lamps, and floor bounce light.
-    vec3 all = room(vec2(q.x, .38), 7.), floorB = room(vec2(q.x, .88), 6.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
-    float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
-    me *= mix(vec3(1.), mix(vec3(1.), tint, .34) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .28 * light);
-    vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), up = soft(f - vec2(0., px.y), 1.5) - soft(f + vec2(0., px.y), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
-    float night = 1. - .82 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
-    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.75 * m + floorB * max(up, 0.) * .75 * m + all * edge * .36) * night * light;
-    me = mix(me, room(b, 4.) * roomLight, edge * .24 * light);
+    if (light > 0.001) {
+      // The room lights the people from 4 directions: ambient tint, side rim lamps, and floor bounce light.
+      vec3 all = room(vec2(q.x, .38), 7.), floorB = room(vec2(q.x, .88), 6.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
+      float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
+      me *= mix(vec3(1.), mix(vec3(1.), tint, .34) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .28 * light);
+      vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), up = soft(f - vec2(0., px.y), 1.5) - soft(f + vec2(0., px.y), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
+      float night = 1. - .82 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
+      me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.75 * m + floorB * max(up, 0.) * .75 * m + all * edge * .36) * night * light;
+      me = mix(me, room(b, 4.) * roomLight, edge * .24 * light);
+    }
     c = mix(bg, me, m); }
   } else {
     float s = inside(f);

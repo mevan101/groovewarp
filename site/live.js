@@ -467,7 +467,7 @@ for (const n of ['pointermove', 'pointerdown', 'keydown']) document.addEventList
 const hex = (h) => { const f = (n) => { const k = (n + h * 12) % 12; return Math.round(255 * (0.6 - 0.4 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return `#${f(0)}${f(8)}${f(4)}`; };
 // The moving rainbow takes 30 steps, so the soft lights can be reused.
 const hues = (now) => (state.fx.palette === 'rainbow' ? [0, 1, 2, 3, 4].map((i) => hex((Math.floor(now * 6 + i * 6) % 30) / 30)) : state.fx.palette === 'scene' ? [PLACE_COLOURS[placeFor(state.scene)][2], '#ffffff', PLACE_COLOURS[placeFor(state.scene)][2], '#ffe9c9', PLACE_COLOURS[placeFor(state.scene)][2]] : PALETTES[state.fx.palette]);
-let before = 0, next = 0, usual = 0, flowing; const lit = canvas();
+let before = 0, next = 0, usual = 0, flowing, flowingLoading = false; const lit = canvas();
 // Fire and lightning light up the people near them: their light falls only where the outline says somebody is.
 function shine(lights, W, H) {
   if (!lights.length || !found.mask) return; const w = 256, h = Math.round((w * H) / W), g = lit.getContext('2d'); if (lit.width !== w || lit.height !== h) { lit.width = w; lit.height = h; }
@@ -542,7 +542,13 @@ function show(ms) {
     if (!hero.on && shapes.includes('fist')) found.hands.forEach((h, i) => { if (shapes[i] === 'fist') { const c = middle(h[0], h[9]); glowAt(pen, c.x, c.y, palmSize(h) * (1.5 + 0.3 * pulse), colours[0], 0.65); } });
     if (hero.kind === 1 && hero.power > 0.5 && found.face) for (const k of [[33, 133, 159, 145], [362, 263, 386, 374]]) { const [a, b, t, l] = k.map((i) => found.face[i]), m = middle(a, b), w = Math.hypot(a.x - b.x, a.y - b.y), wide = Math.min(1, Math.hypot(t.x - l.x, t.y - l.y) / w / 0.2); if (wide > 0.4) { glowAt(pen, m.x, m.y, w * 1.5, '#ff7a1f', 0.75 * hero.power); glowAt(pen, m.x, m.y, w * 0.55, '#fff0b0', hero.power); } }
   }
-  if (state.mode === 'fire' || state.mode === 'magic') { if (flowing?.g.isContextLost()) flowing = undefined; if (flowing === undefined) flowing = Flow.start(canvas); powers.flow = flowing; }
+  if (state.mode === 'fire' || state.mode === 'magic') {
+    if (flowing?.g.isContextLost()) { flowing = undefined; powers.flow = null; }
+    if (flowing === undefined && !flowingLoading) {
+      flowingLoading = true;
+      Flow.startAsync(canvas).then((fl) => { flowing = fl; powers.flow = fl; flowingLoading = false; });
+    } else if (flowing?.ready) powers.flow = flowing;
+  }
   shine(ballLights.length ? [...powers.lights, ...ballLights] : powers.lights, W, H); powers.draw(state.mode, pen, found.hands, shapes, { ...o, now, W, H, find: findSpot, years: `${state.hit?.year || state.scene.decade}` });
   if (state.mode === 'draw') {
     fx.cursor(pen, found.hands, shapes, o);
@@ -575,6 +581,22 @@ function musicNow(now) {
   const t = (now * state.bpm) / 60; return { beat: Math.floor(t) % 2, pulse: 0.7 * Math.exp(-5 * (t % 1)) };
 }
 const stopPlayer = () => { try { player?.stop(); player?.disconnect(); } catch { /* already stopped */ } player = null; };
+let beatsWorker = null, beatsSeq = 0;
+function findBeatsAsync(pcm) {
+  if (typeof Worker === 'undefined') return Promise.resolve(findBeats(pcm));
+  return new Promise((resolve) => {
+    try {
+      beatsWorker ||= new Worker(new URL('./beats-worker.js', import.meta.url), { type: 'module' });
+      const id = ++beatsSeq, copy = new Float32Array(pcm);
+      const onMsg = ({ data }) => { if (data.id !== id) return; cleanup(); resolve(data.error ? findBeats(pcm) : data.result); };
+      const onErr = () => { cleanup(); beatsWorker?.terminate(); beatsWorker = null; resolve(findBeats(pcm)); };
+      const cleanup = () => { beatsWorker?.removeEventListener('message', onMsg); beatsWorker?.removeEventListener('error', onErr); };
+      beatsWorker.addEventListener('message', onMsg);
+      beatsWorker.addEventListener('error', onErr);
+      beatsWorker.postMessage({ id, pcm: copy }, [copy.buffer]);
+    } catch { resolve(findBeats(pcm)); }
+  });
+}
 let playing = 0;
 async function playSong(get, name, credit) {
   const run = ++playing; audio(); stopPlayer(); state.beats = null; state.track = credit || null; if (credit?.bpm) state.bpm = credit.bpm; say($('songNote'), 'Listening for the beat');
@@ -584,7 +606,7 @@ async function playSong(get, name, credit) {
     const sound = await ctx.decodeAudioData(raw);
     if (run !== playing) return;
     const off = new OfflineAudioContext(1, Math.floor(Math.min(600, sound.duration) * RATE), RATE), s = off.createBufferSource(); s.buffer = sound; s.connect(off.destination); s.start();
-    const { bpm, beats } = findBeats((await off.startRendering()).getChannelData(0));
+    const { bpm, beats } = await findBeatsAsync((await off.startRendering()).getChannelData(0));
     if (run !== playing) return;
     player = ctx.createBufferSource(); player.buffer = sound; player.loop = true; player.connect(ctx.destination); player.connect(out); player.start(); startedAt = ctx.currentTime;
     Object.assign(state, { song: sound, beats: bpm ? beats : null, bpm: bpm || credit?.bpm || 110 }); say($('songNote'), bpm ? `Playing ${name}, ${Math.round(bpm)} beats per minute.` : `Playing ${name}. It has no steady beat, so the lights keep their own time.`);
@@ -663,8 +685,11 @@ $('record').onclick = toggleRecord;
 addEventListener('beforeunload', (e) => { if (recorder) e.preventDefault(); }); // leaving now would lose the recording
 addEventListener('pagehide', (e) => {
   if (e.persisted) return;
-  looping = false; letGo(); awake.dispose(); track?.close?.(); room.find?.close?.(); flowing?.free?.();
+  looping = false; letGo(); awake.dispose(); track?.close?.(); room.find?.close?.(); flowing?.free?.(); beatsWorker?.terminate(); beatsWorker = null;
   if ($('take').src) URL.revokeObjectURL($('take').src);
+});
+$('fileLabel')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!$('file').disabled) $('file').click(); }
 });
 $('again').onclick = () => $('done').close();
 $('done').onclose = () => $('take').pause();
