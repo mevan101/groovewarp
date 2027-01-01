@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: site
+  group: site-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
 jobs:
   build:
     runs-on: ubuntu-latest
