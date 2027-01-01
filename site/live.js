@@ -478,7 +478,7 @@ function shine(lights, W, H) {
 }
 // Phones take the graphics away after switching apps. Everything that was made with them is made again.
 let retry = 0;
-function revive(ms) { if (ms < retry) return; retry = ms + 1000; try { const s = new Stage(canvas()); s.size(view.width, view.height); stage = s; if (found.mask) stage.outline(outline); newRoom(); dressUp(); seenAt = 0; } catch { /* not yet */ } }
+function revive(ms) { if (ms < retry) return; retry = ms + 1000; try { const s = new Stage(canvas()); s.size(view.width, view.height); stage = s; if (found.mask) stage.people(outline, true, 0.1); newRoom(); dressUp(); seenAt = 0; } catch { /* not yet */ } }
 function show(ms) {
   requestAnimationFrame(show);
   if (!looping || document.hidden || ms < next) return;
