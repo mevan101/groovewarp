@@ -2,7 +2,7 @@
 const TROUBLE = "Couldn't load the hand tracker. Check your connection. It keeps trying by itself.";
 const roomy = async () => { try { const g = new OffscreenCanvas(1, 1).getContext('webgl2'); if (!g) return false; g.getExtension('WEBGL_lose_context')?.loseContext(); return true; } catch { return false; } };
 
-async function beside(kind, tell) {
+async function beside(kind, tell, { ms: frameMs = 25000, kill = false } = {}) {
   const w = new Worker(new URL('./look-worker.js', import.meta.url), { type: 'module' });
   const pending = new Map();
   let seq = 0, initId = null;
@@ -18,7 +18,7 @@ async function beside(kind, tell) {
     }
   };
   w.onerror = (e) => { e.preventDefault?.(); failAll(new Error(e.message || TROUBLE)); };
-  const ask = (m, move, ms = 6000, id = ++seq, killOnTimeout = true) => new Promise((ok, no) => {
+  const ask = (m, move, ms = frameMs, id = ++seq, killOnTimeout = kill) => new Promise((ok, no) => {
     let timer;
     const again = () => {
       clearTimeout(timer);
@@ -36,7 +36,7 @@ async function beside(kind, tell) {
   initId = ++seq;
   try { ready = await ask(kind, undefined, 90000, initId, true); } catch (e) { w.terminate(); throw e; }
   initId = null;
-  return Object.assign(async (canvas, how) => { const id = ++seq, picture = await createImageBitmap(canvas); return ask({ id, picture, with: how }, [picture], 6000, id, true); }, ready, {
+  return Object.assign(async (canvas, how) => { const id = ++seq, picture = await createImageBitmap(canvas); return ask({ id, picture, with: how }, [picture], frameMs, id, kill); }, ready, {
     grow: () => new Promise((ok) => { w.grown = ok; w.postMessage('grow'); }),
     close: () => { failAll(new Error('Tracker closed.')); try { w.terminate(); } catch { /* already closed */ } },
   });
@@ -46,7 +46,7 @@ export async function startTracker(tell) {
   let known = {}; try { known = JSON.parse(localStorage.getItem('live-device')) || {}; } catch { /* private mode */ }
   const keep = (o) => { try { localStorage.setItem('live-device', JSON.stringify(o)); } catch { /* private mode */ } };
   let look = null;
-  if (await roomy()) try { look = await beside({ open: known }, tell); } catch (e) { console.warn(e); }
+  if (await roomy()) try { look = await beside({ open: known }, tell, { ms: 15000, kill: true }); } catch (e) { console.warn(e); }
   if (!look) try { const l = await (await import('./look.js')).openEyes(known, tell); look = Object.assign(async (canvas, face) => l(canvas, face), { mesh: l.mesh, delegate: l.delegate, grow: l.grow, close: l.close }); } catch (e) { console.warn(e); throw new Error(TROUBLE); }
   keep({ ...known, delegate: look.delegate });
   const raw = look, wrapped = Object.assign(async (canvas, face) => {
