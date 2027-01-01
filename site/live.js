@@ -597,9 +597,9 @@ function findBeatsAsync(pcm) {
     } catch { resolve(findBeats(pcm)); }
   });
 }
-let playing = 0;
+let playing = 0, songLoading = false;
 async function playSong(get, name, credit) {
-  const run = ++playing; audio(); stopPlayer(); state.beats = null; state.track = credit || null; if (credit?.bpm) state.bpm = credit.bpm; say($('songNote'), 'Listening for the beat');
+  const run = ++playing; songLoading = true; audio(); stopPlayer(); state.beats = null; state.track = credit || null; if (credit?.bpm) state.bpm = credit.bpm; say($('songNote'), 'Listening for the beat');
   try {
     const raw = await get();
     if (run !== playing) return;
@@ -611,18 +611,19 @@ async function playSong(get, name, credit) {
     player = ctx.createBufferSource(); player.buffer = sound; player.loop = true; player.connect(ctx.destination); player.connect(out); player.start(); startedAt = ctx.currentTime;
     Object.assign(state, { song: sound, beats: bpm ? beats : null, bpm: bpm || credit?.bpm || 110 }); say($('songNote'), bpm ? `Playing ${name}, ${Math.round(bpm)} beats per minute.` : `Playing ${name}. It has no steady beat, so the lights keep their own time.`);
   } catch (e) { if (run === playing) say($('songNote'), e.message?.startsWith("Couldn't") ? e.message : "Couldn't play that file. Try an MP3, M4A or WAV.", true); }
+  finally { if (run === playing) songLoading = false; }
 }
 for (const d of [...new Set(TRACKS.map((t) => Math.floor(t.year / 10) * 10))]) { const g = Object.assign(document.createElement('optgroup'), { label: `${d}s` }); g.append(...TRACKS.filter((t) => Math.floor(t.year / 10) * 10 === d).map((t) => new Option(`${t.title}, ${t.kind.toLowerCase()}`, t.id))); $('track').append(g); }
 $('track').onchange = () => {
   hits.clear();
   const t = TRACKS.find((x) => x.id === $('track').value);
-  if (!t) { playing++; stopPlayer(); state.beats = state.track = null; say($('songNote'), ''); return; }
+  if (!t) { playing++; songLoading = false; stopPlayer(); state.beats = state.track = null; say($('songNote'), ''); return; }
   setScene(SCENES.find((s) => s.id === t.scene)); // the scene goes where the music is from
   playSong(async () => { const r = await fetch(trackUrl(t)).catch(() => null); if (!r?.ok) throw new Error("Couldn't load that track. Check your connection and try again."); return r.arrayBuffer(); }, `${t.title} by ${t.by}`, t);
 };
 $('song').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) { hits.clear(); $('track').value = ''; playSong(() => file.arrayBuffer(), file.name); } };
 // Real hits play out loud somewhere else, and the page follows their beat.
-const quiet = () => { playing++; stopPlayer(); state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
+const quiet = () => { playing++; songLoading = false; stopPlayer(); state.beats = state.track = null; $('track').value = ''; say($('songNote'), ''); };
 hits = hitPicker($('from-hit'), {
   year: 1979, live: true,
   onPick(h) { state.ear = null; if (!h) return; quiet(); state.bpm = h.bpm || 110; setScene(SCENES.find((s) => s.id === h.scene), true, h); },
@@ -653,7 +654,7 @@ function note(pitch) {
 let recorder = null;
 function toggleRecord() {
   if (recorder) { if (recorder.state === 'recording') { try { recorder.requestData(); } catch { /* ignore */ } recorder.stop(); } return; }
-  const hasAudio = !!(player || state.mode === 'touch');
+  const hasAudio = !!(player || songLoading || state.mode === 'touch');
   const candidates = hasAudio
     ? ['video/mp4;codecs=avc1.4d002a,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,opus', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
     : ['video/mp4;codecs=avc1.4d002a', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
