@@ -1,14 +1,14 @@
-@font-face { font-family: Limelight; src: url(vendor/fonts/limelight.woff2) format("woff2"); }
-@font-face { font-family: Shrikhand; src: url(vendor/fonts/shrikhand.woff2) format("woff2"); }
-@font-face { font-family: VT323; src: url(vendor/fonts/vt323.woff2) format("woff2"); }
-@font-face { font-family: "Archivo Black"; src: url(vendor/fonts/archivo-black.woff2) format("woff2"); }
-@font-face { font-family: "Monoton"; src: url(vendor/fonts/monoton.woff2) format("woff2"); }
-@font-face { font-family: "Pacifico"; src: url(vendor/fonts/pacifico.woff2) format("woff2"); }
-@font-face { font-family: "Righteous"; src: url(vendor/fonts/righteous.woff2) format("woff2"); }
-@font-face { font-family: "Rye"; src: url(vendor/fonts/rye.woff2) format("woff2"); }
-@font-face { font-family: "Press Start 2P"; src: url(vendor/fonts/press-start-2p.woff2) format("woff2"); }
-@font-face { font-family: "Permanent Marker"; src: url(vendor/fonts/permanent-marker.woff2) format("woff2"); }
-@font-face { font-family: "Bungee Inline"; src: url(vendor/fonts/bungee-inline.woff2) format("woff2"); }
+@font-face { font-family: Limelight; src: url(vendor/fonts/limelight.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Shrikhand; src: url(vendor/fonts/shrikhand.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: VT323; src: url(vendor/fonts/vt323.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Archivo Black"; src: url(vendor/fonts/archivo-black.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Monoton"; src: url(vendor/fonts/monoton.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Pacifico"; src: url(vendor/fonts/pacifico.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Righteous"; src: url(vendor/fonts/righteous.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Rye"; src: url(vendor/fonts/rye.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Press Start 2P"; src: url(vendor/fonts/press-start-2p.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Permanent Marker"; src: url(vendor/fonts/permanent-marker.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Bungee Inline"; src: url(vendor/fonts/bungee-inline.woff2) format("woff2"); font-display: swap; }
 @property --bg { syntax: "<color>"; inherits: true; initial-value: #120718; }
 @property --panel { syntax: "<color>"; inherits: true; initial-value: #24112f; }
 @property --lamp { syntax: "<color>"; inherits: true; initial-value: #ff6fb5; }
@@ -257,5 +257,8 @@ body:has(#videoDrop.ready) .monitor h1 { display: none; }
   .seg label { padding-inline: 11px; }
 }
 @media (max-width: 380px) { .bar { gap: 10px; padding-inline: 12px; } .brand { font-size: 17px; } nav { gap: 11px; font-size: 14px; } }
-@media (prefers-reduced-motion: reduce) { :root { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root { transition: none; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
 #preview.grab { cursor: grab; touch-action: none; }

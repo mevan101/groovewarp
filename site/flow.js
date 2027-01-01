@@ -41,22 +41,32 @@ export class Flow {
     if (!g || !(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'))) throw new Error('No flowing effects here');
     this.canvas = canvas; this.fine = 1; this.spots = []; this.busy = 0;
     const build = (v, f) => {
-      const p = g.createProgram(); for (const [kind, code] of [[g.VERTEX_SHADER, v], [g.FRAGMENT_SHADER, f]]) { const s = g.createShader(kind); g.shaderSource(s, code); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); g.attachShader(p, s); }
-      g.bindAttribLocation(p, 0, 'p'); g.bindAttribLocation(p, 1, 'spot'); g.bindAttribLocation(p, 2, 'what'); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
+      const p = g.createProgram(), sh = []; for (const [kind, code] of [[g.VERTEX_SHADER, v], [g.FRAGMENT_SHADER, f]]) { const s = g.createShader(kind); g.shaderSource(s, code); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); g.attachShader(p, s); sh.push(s); }
+      g.bindAttribLocation(p, 0, 'p'); g.bindAttribLocation(p, 1, 'spot'); g.bindAttribLocation(p, 2, 'what'); g.linkProgram(p); sh.forEach((s) => g.deleteShader(s)); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
       return { p, u: Object.fromEntries(['a', 'b', 'dot1', 'dt', 'k', 't', 'fade', 'cool', 'size'].map((n) => [n, g.getUniformLocation(p, n)])) };
     };
     this.parts = Object.fromEntries(Object.entries(PARTS).map(([n, f]) => [n, build(VERT, FRAG + f)])); this.spot = build(SPOT_VERT, SPOT);
-    this.quad = g.createVertexArray(); g.bindVertexArray(this.quad); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-    this.many = g.createVertexArray(); g.bindVertexArray(this.many); g.bindBuffer(g.ARRAY_BUFFER, this.list = g.createBuffer()); for (const [i, at] of [[1, 0], [2, 16]]) { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, 4, g.FLOAT, false, 32, at); }
+    this.quad = g.createVertexArray(); g.bindVertexArray(this.quad); g.bindBuffer(g.ARRAY_BUFFER, this.quadBuf = g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+    this.many = g.createVertexArray(); g.bindVertexArray(this.many); g.bindBuffer(g.ARRAY_BUFFER, this.list = g.createBuffer()); this.buf = new Float32Array(400 * 8); g.bufferData(g.ARRAY_BUFFER, this.buf.byteLength, g.DYNAMIC_DRAW); for (const [i, at] of [[1, 0], [2, 16]]) { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, 4, g.FLOAT, false, 32, at); }
   }
-  layer(w, h) {
-    const g = this.g, one = () => { const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, w, h, 0, g.RGBA, g.HALF_FLOAT, null); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); const f = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0); if (g.checkFramebufferStatus(g.FRAMEBUFFER) !== g.FRAMEBUFFER_COMPLETE) throw new Error('No flowing effects here'); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); return { t, f }; };
+  layer(w, h, channels = 4) {
+    const g = this.g, fmts = channels === 1 ? [[g.R16F, g.RED], [g.RGBA16F, g.RGBA]] : channels === 2 ? [[g.RG16F, g.RG], [g.RGBA16F, g.RGBA]] : [[g.RGBA16F, g.RGBA]];
+    const one = () => {
+      for (const [internal, fmt] of fmts) {
+        const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, internal, w, h, 0, fmt, g.HALF_FLOAT, null);
+        for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+        const f = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0);
+        if (g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE) { g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); return { t, f }; }
+        g.deleteTexture(t); g.deleteFramebuffer(f);
+      }
+      throw new Error('No flowing effects here');
+    };
     return { w, h, now: one(), then: one() };
   }
   size(W, H) {
     const key = `${W}x${H}x${this.fine}`; if (this.key === key) return; this.key = key; const g = this.g, k = W / H, side = (n) => (k > 1 ? [Math.round(n * k), Math.round(n)] : [Math.round(n), Math.round(n / k)]);
-    for (const l of [this.v, this.d, this.p]) if (l) for (const x of [l.now, l.then]) { g.deleteTexture(x.t); g.deleteFramebuffer(x.f); }
-    this.v = this.layer(...side(128 * this.fine)); this.d = this.layer(...side(360 * this.fine)); this.p = this.layer(this.v.w, this.v.h); [this.canvas.width, this.canvas.height] = [this.d.w, this.d.h];
+    for (const l of [this.v, this.d, this.p, this.q]) if (l) for (const x of [l.now, l.then]) { g.deleteTexture(x.t); g.deleteFramebuffer(x.f); }
+    this.v = this.layer(...side(128 * this.fine), 2); this.d = this.layer(...side(360 * this.fine), 4); this.p = this.layer(this.v.w, this.v.h, 1); this.q = this.layer(this.v.w, this.v.h, 1); [this.canvas.width, this.canvas.height] = [this.d.w, this.d.h];
   }
   // One step over a whole layer. Without `to` it draws on the canvas.
   pass(name, to, a, b, o = {}) {
@@ -66,30 +76,48 @@ export class Flow {
   }
   // Something that burns or pushes, in pixels of the picture: where, how wide, how it moves (pixels a second), and its colour and heat.
   add(x, y, r, vx, vy, colour, heat = 0) { if (this.spots.length < 400) this.spots.push([x, y, r, vx, vy, colour, heat]); }
-  put(layer, rows) {
-    const g = this.g; g.useProgram(this.spot.p); g.bindVertexArray(this.many); g.bindBuffer(g.ARRAY_BUFFER, this.list); g.bufferData(g.ARRAY_BUFFER, new Float32Array(rows.flat()), g.DYNAMIC_DRAW); g.bindFramebuffer(g.FRAMEBUFFER, layer.now.f); g.viewport(0, 0, layer.w, layer.h); g.uniform2f(this.spot.u.size, layer.w, layer.h);
-    g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.drawArrays(g.POINTS, 0, rows.length); g.disable(g.BLEND);
+  put(layer, count) {
+    const g = this.g; g.useProgram(this.spot.p); g.bindVertexArray(this.many); g.bindBuffer(g.ARRAY_BUFFER, this.list); g.bufferSubData(g.ARRAY_BUFFER, 0, this.buf.subarray(0, count * 8)); g.bindFramebuffer(g.FRAMEBUFFER, layer.now.f); g.viewport(0, 0, layer.w, layer.h); g.uniform2f(this.spot.u.size, layer.w, layer.h);
+    g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE); g.drawArrays(g.POINTS, 0, count); g.disable(g.BLEND);
   }
   // Moves everything on and paints it. `fire` says what it looks like; `rise` how strongly it goes up and curls. False when there is nothing to see.
   step(W, H, { dt, time, fire = true, rise = 1, fade = fire ? 2.6 : 1.7 }) {
     if (this.spots.length) this.busy = time; else if (time - this.busy > 2.5) return false;
-    const began = performance.now(); this.size(W, H); const all = this.spots; this.spots = []; if (this.q?.w !== this.v.w || this.q.h !== this.v.h) { if (this.q) for (const x of [this.q.now, this.q.then]) { this.g.deleteTexture(x.t); this.g.deleteFramebuffer(x.f); } this.q = this.layer(this.v.w, this.v.h); }
-    // After a long wait it moves in several small steps, or slow devices would get a blob instead of flames.
-    dt = Math.min(0.13, Math.max(0.004, dt)); const n = Math.ceil(dt / 0.034), o = { dt: dt / n, t: time % 100, k: rise };
+    const began = performance.now(); this.size(W, H); const all = this.spots; this.spots = [];
+    // Cap substeps at 2 so slow devices never enter a substep death spiral.
+    dt = Math.min(0.1, Math.max(0.004, dt)); const n = Math.min(2, Math.ceil(dt / 0.034)), o = { dt: dt / n, t: time % 100, k: rise };
     for (let k = 0; k < n; k++) {
       o.t = (time - dt + (dt * (k + 1)) / n) % 100;
       if (all.length) {
-        this.put(this.v, all.map(([x, y, r, vx, vy]) => [x / W, 1 - y / H, r / H, 0, (vx / H) * 0.3 / n, (-vy / H) * 0.3 / n, 0, 0]));
-        this.put(this.d, all.map(([x, y, r, , , c, h]) => [x / W, 1 - y / H, r / H, 0, ...c.map((v) => v / n), h / n]));
+        for (let i = 0; i < all.length; i++) {
+          const [x, y, r, vx, vy] = all[i], o8 = i * 8;
+          this.buf[o8] = x / W; this.buf[o8 + 1] = 1 - y / H; this.buf[o8 + 2] = r / H; this.buf[o8 + 3] = 0;
+          this.buf[o8 + 4] = (vx / H) * 0.3 / n; this.buf[o8 + 5] = (-vy / H) * 0.3 / n; this.buf[o8 + 6] = 0; this.buf[o8 + 7] = 0;
+        }
+        this.put(this.v, all.length);
+        for (let i = 0; i < all.length; i++) {
+          const [x, y, r, , , c, h] = all[i], o8 = i * 8;
+          this.buf[o8] = x / W; this.buf[o8 + 1] = 1 - y / H; this.buf[o8 + 2] = r / H; this.buf[o8 + 3] = 0;
+          this.buf[o8 + 4] = c[0] / n; this.buf[o8 + 5] = c[1] / n; this.buf[o8 + 6] = c[2] / n; this.buf[o8 + 7] = h / n;
+        }
+        this.put(this.d, all.length);
       }
       this.pass('force', this.v, this.v.now.t, this.d.now.t, o); this.pass('spread', this.p, this.v.now.t); const spread = this.p.now; // how much piles up where; the pressure is worked out from it
       for (let i = 0; i < 12; i++) this.pass('press', this.q, this.q.now.t, spread.t);
       this.pass('even', this.v, this.v.now.t, this.q.now.t); this.pass('carry', this.v, this.v.now.t, this.v.now.t, { ...o, fade: 1.6, cool: 0 }); this.pass('carry', this.d, this.v.now.t, this.d.now.t, { ...o, fade, cool: fire ? 0.55 : 0 });
     }
     this.pass('paint', null, this.d.now.t, null, { ...o, k: fire ? 1 : 0 });
-    // Slow graphics get a coarser flow. Waiting for them to finish is the only way to know, so that is done now and then.
-    const t = this.turns = (this.turns ?? -1) + 1; if (t < 3 || t % 10 === 0) { this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, this.dot ||= new Uint8Array(4)); const took = (performance.now() - began) / n; this.took = t < 2 ? 0 : (this.took + took) / 2; if (this.took > 14 && this.fine > 0.45) { this.fine *= 0.72; this.took = 8; } }
+    // Track submission cost without blocking the GPU via readPixels.
+    const took = performance.now() - began; this.took = this.took ? this.took * 0.85 + took * 0.15 : took;
+    if (this.took > 16 && this.fine > 0.45) { this.fine = Math.max(0.45, +(this.fine * 0.78).toFixed(2)); this.took = 8; }
     return true;
   }
   clear() { this.key = null; this.spots = []; this.busy = -9; }
+  free() {
+    const g = this.g;
+    for (const l of [this.v, this.d, this.p, this.q]) if (l) for (const x of [l.now, l.then]) { g.deleteTexture(x.t); g.deleteFramebuffer(x.f); }
+    for (const { p } of [...Object.values(this.parts), this.spot]) g.deleteProgram(p);
+    g.deleteBuffer(this.quadBuf); g.deleteBuffer(this.list); g.deleteVertexArray(this.quad); g.deleteVertexArray(this.many);
+    g.getExtension('WEBGL_lose_context')?.loseContext();
+  }
 }

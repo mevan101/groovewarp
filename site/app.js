@@ -332,7 +332,7 @@ const hits = hitPicker($('from-hit'), {
   onPick(h) {
     state.hit = h; state.source = h ? 'tap' : 'track'; stopPlaying();
     if (h) {
-      state.picked = false; $('bpm').value = h.bpm || ''; $('title').value = h.title; $('artist').value = h.by; $('year').value = h.year; $('style').value = $('styleNote').textContent = $('found').textContent = '';
+      state.picked = false; $('bpm').value = h.bpm || 116; $('title').value = h.title; $('artist').value = h.by; $('year').value = h.year; $('style').value = $('styleNote').textContent = $('found').textContent = '';
       picking = true; showScenes(h.scene); picking = false; setFx({ titleKind: 'song' });
     }
     nowPlaying(); refresh();
@@ -343,7 +343,7 @@ const hits = hitPicker($('from-hit'), {
     const [hear, heard] = hits.listener(), tap = button('Tap it', tapBeat), row = document.createElement('div'), other = document.createElement('div'); row.className = other.className = 'pair'; row.append(hear, tap);
     other.append(button('I have it as a file', () => useSource('file')), button('Use free music instead', () => useSource('track')));
     return [
-      [line(h.bpm ? 'Its beat is set. Not right? Play it out loud on another device, and let the page listen.' : 'Play it out loud on another device, and let the page hear its beat.'), line(h.bpm ? `${Math.round(h.bpm)} beats per minute.` : '', 'beatNow'), links, row, heard],
+      [line(h.bpm ? 'Its beat is set. Not right? Play it out loud on another device, and let the page listen.' : 'Estimated beat (~116 BPM) is set so you can make a video right away. For an exact match, play the song out loud and let the page listen, or tap it.'), line(h.bpm ? `${Math.round(h.bpm)} beats per minute.` : '', 'beatNow'), links, row, heard],
       [line('Make the video. It is cut on that beat, and has no sound.')],
       [line('Post it in TikTok or Instagram, and add the song from their own music library. They pay for licences that cover personal posts. A business post needs its own.')],
       [line('Or go another way:'), other],
@@ -354,6 +354,7 @@ const hits = hitPicker($('from-hit'), {
 // ---- Clips ----
 const clipSay = (text, bad = false) => { say($('dropNote'), text, bad); say($('clipNote'), text, bad); };
 const PROMISE = $('dropNote').textContent, LIMIT = $('clipNote').textContent;
+$('videoDrop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('video').click(); } };
 let filming = 0;
 async function takeClips(list) {
   if (state.busy) return; // the video being made needs its clips as they are

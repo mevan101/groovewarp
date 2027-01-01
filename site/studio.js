@@ -31,12 +31,18 @@ export async function openStudio(care = 'auto') {
   // Lays one answer over the whole picture. Answers are poor along a part's own edges, so those fade into what was there.
   const lay = (all, a, [x, y, w, h], whole) => {
     const x0 = Math.max(0, Math.floor(x * OUT)), x1 = Math.min(OUT, Math.ceil((x + w) * OUT)), y0 = Math.max(0, Math.floor(y * OUT)), y1 = Math.min(OUT, Math.ceil((y + h) * OUT));
+    const back = a.back, worn = a.worn, invW = SIDE / w, invH = SIDE / h;
     for (let j = y0; j < y1; j++) {
-      const v = Math.min(SIDE - 1.001, Math.max(0, ((j + 0.5) / OUT - y) / h * SIDE - 0.5)), v0 = Math.floor(v), fv = v - v0, ey = Math.min(y > 0 ? v / 12 : 1, y + h < 0.99 ? (SIDE - v) / 12 : 1);
+      const v = Math.min(SIDE - 1.001, Math.max(0, ((j + 0.5) / OUT - y) * invH - 0.5)), v0 = v | 0, fv = v - v0, iv = 1 - fv;
+      const ey = Math.min(y > 0 ? v / 12 : 1, y + h < 0.99 ? (SIDE - v) / 12 : 1), row = v0 * SIDE, low = v0 < SIDE - 1 ? SIDE : 0, rowOut = j * OUT;
       for (let i = x0; i < x1; i++) {
-        const u = Math.min(SIDE - 1.001, Math.max(0, ((i + 0.5) / OUT - x) / w * SIDE - 0.5)), u0 = Math.floor(u), fu = u - u0, k = v0 * SIDE + u0, right = u0 < SIDE - 1 ? 1 : 0, low = v0 < SIDE - 1 ? SIDE : 0;
-        const mix = (d) => (d[k] * (1 - fu) + d[k + right] * fu) * (1 - fv) + (d[k + low] * (1 - fu) + d[k + low + right] * fu) * fv, e = whole ? 1 : Math.min(1, ey, x > 0 ? u / 12 : 1, x + w < 0.99 ? (SIDE - u) / 12 : 1), n = (j * OUT + i) * 2;
-        const p = 1 - mix(a.back), c = a.worn ? mix(a.worn) : 0; all[n] = whole ? p : all[n] * (1 - e) + p * e; all[n + 1] = whole ? c : all[n + 1] * (1 - e) + c * e;
+        const u = Math.min(SIDE - 1.001, Math.max(0, ((i + 0.5) / OUT - x) * invW - 0.5)), u0 = u | 0, fu = u - u0, iu = 1 - fu;
+        const k = row + u0, kr = k + (u0 < SIDE - 1 ? 1 : 0), kl = k + low, klr = kr + low;
+        const b = (back[k] * iu + back[kr] * fu) * iv + (back[kl] * iu + back[klr] * fu) * fv;
+        const c = worn ? (worn[k] * iu + worn[kr] * fu) * iv + (worn[kl] * iu + worn[klr] * fu) * fv : 0;
+        const p = 1 - b, n = (rowOut + i) * 2;
+        if (whole) { all[n] = p; all[n + 1] = c; }
+        else { const e = Math.min(1, ey, x > 0 ? u / 12 : 1, x + w < 0.99 ? (SIDE - u) / 12 : 1), ie = 1 - e; all[n] = all[n] * ie + p * e; all[n + 1] = all[n + 1] * ie + c * e; }
       }
     }
   };

@@ -24,10 +24,18 @@ export class Powers {
   // `flow` makes real flames and mist (see flow.js). Without it there are simpler ones. `lights` is what shines on the people.
   constructor() { this.flow = null; this.lights = []; this.clear(); }
   clear() { this.webs = []; this.flames = []; this.balls = []; this.rings = []; this.words = []; this.strikes = []; this.flow?.clear(); this.held = [{}, {}]; this.shake = 0; }
-  // What each hand did before. Hands can change places in the list, so each is matched by where it is.
+  // What each hand did before. Prefer persistent hand IDs when present, falling back to proximity matching.
   mine(hands) {
     const free = [...this.held], out = [];
-    for (const h of hands) { const p = palmOf(h); free.sort((a, b) => (a.at ? gap(a.at, p) : 1e6) - (b.at ? gap(b.at, p) : 1e6)); out.push(free.shift() || {}); }
+    for (const h of hands) {
+      const p = palmOf(h), byId = h.id != null ? free.findIndex((m) => m.id === h.id) : -1;
+      if (byId >= 0) { out.push(free.splice(byId, 1)[0]); continue; }
+      const reach = palmSize(h) * 4;
+      free.sort((a, b) => (a.at && a.id == null ? gap(a.at, p) : 1e6) - (b.at && b.id == null ? gap(b.at, p) : 1e6));
+      const pick = free[0];
+      if (pick && (!pick.at || (pick.id == null && gap(pick.at, p) < reach))) { free.shift(); pick.id = h.id ?? null; out.push(pick); }
+      else { const slot = free.findIndex((m) => !m.at), m = slot >= 0 ? free.splice(slot, 1)[0] : {}; m.id = h.id ?? null; out.push(m); }
+    }
     return out;
   }
   // `stick` turns a point of the picture into a point of the room, and `find` turns it back.
@@ -38,7 +46,9 @@ export class Powers {
       me.speed = me.speed ? mix(me.speed, v, 0.5) : v; const fast = Math.hypot(me.speed.x, me.speed.y) / size;
       if (mode === 'web' && shape === 'horns' && me.shape !== 'horns' && now - (me.shot ?? -9) > 0.25) {
         const d = fast > 4 ? { x: me.speed.x / (fast * size), y: me.speed.y / (fast * size) } : webAim(h);
-        const from = middle(h[0], p), near = Math.max(0, -pointing(h).z - 0.55) / 0.45; let far = size * (7.5 - 6 * near); // aimed at the camera, it lands on the glass: close by, and big const inX = d.x > 0 ? (W * 0.94 - from.x) / d.x : d.x < 0 ? (W * 0.06 - from.x) / d.x : 1e9, inY = d.y > 0 ? (H * 0.93 - from.y) / d.y : d.y < 0 ? (H * 0.07 - from.y) / d.y : 1e9; far = Math.max(size * (1.8 - 1.3 * near), Math.min(far, inX, inY));
+        const from = middle(h[0], p), near = Math.max(0, -pointing(h).z - 0.55) / 0.45; let far = size * (7.5 - 6 * near); // aimed at the camera, it lands on the glass: close by, and big
+        const inX = d.x > 0 ? (W * 0.94 - from.x) / d.x : d.x < 0 ? (W * 0.06 - from.x) / d.x : 1e9, inY = d.y > 0 ? (H * 0.93 - from.y) / d.y : d.y < 0 ? (H * 0.07 - from.y) / d.y : 1e9;
+        far = Math.max(0, Math.min(Math.max(size * (1.8 - 1.3 * near), far), inX, inY));
         const spot = { x: from.x + d.x * far, y: from.y + d.y * far }; me.shot = now; me.web = { at: now, to: stick(spot), size: (size / H) * (1 + 1.8 * near), seed: Math.random() * 1000, hand: me, held: true }; this.webs.push(me.web); if (this.webs.length > 14) this.webs.shift(); this.shake = 0.28;
       }
       if (me.web && shape !== 'horns' && shape !== 'other') { me.web.held = false; me.web.let = now; me.web.last = { ...middle(h[0], p) }; me.web = null; }
@@ -47,14 +57,14 @@ export class Powers {
         const power = Math.min(1, (now - me.fist) / 1.0); me.fist = null;
         if (mode === 'fire' && power > 0.12) { const d = fast > 2.5 ? { x: me.speed.x / (fast * size), y: me.speed.y / (fast * size) } : aim(h); this.balls.push({ x: p.x, y: p.y, vx: d.x * 940 * u, vy: d.y * 940 * u, r: size * (0.38 + 0.55 * power), grow: 1 + 3 * Math.max(0, -pointing(h).z), age: 0 }); this.shake = 0.55 * power; }
         if (mode === 'bolt' && power > 0.12) { this.strikes.push({ at: now, x: p.x, y: p.y, hand: me, seed: Math.random() * 1000, power }); this.shake = Math.max(0.45, power); }
-        if (mode === 'magic') this.rings.push({ x: p.x, y: p.y, size, age: 0, colour: any(colours) });
+        if (mode === 'magic' && power > 0.12) this.rings.push({ x: p.x, y: p.y, size, age: 0, colour: any(colours) });
       }
       if (shape !== 'fist' && shape !== 'open' && shape !== 'other') me.fist = null;
       if (mode === 'comic' && ((fast > 9 && (shape === 'fist' || shape === 'open') && now - (me.said ?? -9) > 0.7) || (shape === 'open' && me.shape === 'fist' && now - (me.said ?? -9) > 0.5))) { me.said = now; this.words.push({ at: now, spot: stick({ x: Math.min(W * 0.86, Math.max(W * 0.14, p.x + me.speed.x * 0.06)), y: Math.min(H * 0.86, Math.max(H * 0.14, p.y - size * 1.4)) }), text: any(WORDS), turn: (Math.random() - 0.5) * 0.5, colour: any(['#ffe14d', '#ff4f6d', '#3fd8ff', '#8dff6a']), size: Math.max(size * 1.1, 46 * u) }); if (this.words.length > 6) this.words.shift(); this.shake = 0.8; }
       Object.assign(me, { at: p, t: now, hand: h, shape: shape === 'other' ? me.shape : shape });
     });
     // A hand that is gone lets go of its web.
-    for (const m of this.held) if (!mine.includes(m) || !hands.length) { if (m.web && now - m.t > 0.5) { m.web.held = false; m.web.let = now; m.web.last = { ...m.hand[0] }; m.web = null; } if (now - (m.t ?? now) > 0.8) { m.at = null; m.shape = null; m.fist = null; } }
+    for (const m of this.held) if (!mine.includes(m) || !hands.length) { if (m.web && now - m.t > 0.5) { m.web.held = false; m.web.let = now; m.web.last = { ...m.hand[0] }; m.web = null; } if (now - (m.t ?? now) > 0.8) { m.id = null; m.at = null; m.shape = null; m.fist = null; } }
   }
 
   // ---- Webs ----

@@ -31,7 +31,7 @@ export class Motion {
   // grey: the picture as numbers from 0 to 255. busy(x, y) says, in parts of the picture, whether somebody is there: people move by themselves.
   see(grey, w, h, busy = () => false) {
     const now = levels(Float32Array.from(grey), w, h), W = now[2].w, H = now[2].h, people = Uint8Array.from({ length: W * H }, (_, i) => busy(((i % W) + 0.5) / W, (Math.floor(i / W) + 0.5) / H)), before = this.at, key = this.key;
-    const start = () => { this.key = { was: now, people, at: this.at, move: STILL }; this.moved = join(undo(before), this.at); return this.at; };
+    const start = () => { this.missed = 0; this.key = { was: now, people, at: this.at, move: STILL }; this.moved = join(undo(before), this.at); return this.at; };
     this.sure = false; if (!key || key.was[0].w !== w || key.was[0].h !== h) return start();
     const was = key.was, S = 4, L = 3, dot = (x, y) => Math.min(H - 1, Math.max(0, Math.floor(y * H))) * W + Math.min(W - 1, Math.max(0, Math.floor(x * W))), then = (x, y) => key.people[dot(x, y)], today = (x, y) => people[dot(x, y)];
     // First a rough guess: the shift that fits best on a very small copy.

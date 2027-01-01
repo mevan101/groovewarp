@@ -11,9 +11,14 @@ export async function listenToRoom(onBeat) {
     worker = new Worker(new URL('ear-worker.js', import.meta.url), { type: 'module' });
     const ear = new AudioWorkletNode(ctx, 'ear', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' }), mute = ctx.createGain(); mute.gain.value = 0;
     ctx.createMediaStreamSource(stream).connect(ear).connect(mute).connect(ctx.destination); // some browsers only run what leads to the speaker
-    let late = Infinity; // between the sound's clock and the page's
-    ear.port.onmessage = ({ data }) => { late = Math.min(late, performance.now() / 1000 - data.at - data.pcm.length / ctx.sampleRate); worker.postMessage({ ...data, rate: ctx.sampleRate }, [data.pcm.buffer]); };
-    worker.onmessage = ({ data }) => onBeat({ ...data, beat: data.beat + late });
+    let late = null; // smoothed offset between the sound's clock and the page's
+    ear.port.onmessage = ({ data }) => {
+      const sample = performance.now() / 1000 - data.at - data.pcm.length / ctx.sampleRate;
+      late = late == null ? sample : late * 0.9 + sample * 0.1;
+      worker.postMessage({ ...data, rate: ctx.sampleRate }, [data.pcm.buffer]);
+    };
+    worker.onmessage = ({ data }) => onBeat({ ...data, beat: data.beat + (late || 0) });
+    worker.onerror = () => { stop(); onBeat(null); };
     stream.getAudioTracks()[0].onended = () => { stop(); onBeat(null); };
   } catch (e) {
     stop(); throw new Error(e.name === 'NotAllowedError' ? 'The microphone is not allowed. Allow it for this site in your browser.' : e.name === 'NotFoundError' ? 'This device has no microphone switched on.' : "Couldn't use the microphone. Close other apps that use it, and try again.");

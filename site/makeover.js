@@ -33,7 +33,7 @@ uniform sampler2D frame, plate, mask, kindsA, kindsB, pastA, pastB, place0, plac
 vec2 worldAt(vec2 q) { float asp = size.x / size.y, s = sin(world.w), c = cos(world.w); vec2 p = mat2(c, -s, s, c) * ((q - .5) * vec2(asp, 1.) / world.z); if (world == vec4(0., 0., 1., 0.)) return q; p = p / vec2(asp, 1.) + .5 + world.xy; return 1. - abs(1. - mod(p, 2.)); }
 vec3 place(vec2 q, float lod) { q = worldAt(q); return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
 float fold(float v, float a, float b) { float t = mod((v - a) / (b - a), 2.); return a + (b - a) * (1. - abs(1. - t)); }
-vec3 bare(vec2 q, float lod) { vec4 c = textureLod(plate, vec2(q.x, 1. - q.y), lod); return c.rgb / c.a; }
+vec3 bare(vec2 q, float lod) { vec4 c = textureLod(plate, vec2(q.x, 1. - q.y), lod); return c.rgb / max(c.a, 1e-4); }
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   // Drawn top first, like the pictures of the places, because it is used in their stead.

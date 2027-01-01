@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Doorway, Follow, Hold, areaOf, isHand, isHeart, onlyPeople, palmOf, palmSize, shapeOf, steadyFrame, windowOf } from '../site/lib/hands.js';
+import { Doorway, Follow, Hold, Signs, WorldView, areaOf, isHand, isHeart, onlyPeople, palmOf, palmSize, shapeOf, steadyFrame, windowOf } from '../site/lib/hands.js';
 import { Powers, bolt } from '../site/powers.js';
 import { Effects } from '../site/effects.js';
 
@@ -257,5 +257,54 @@ test('Follow keeps two similar-sized fists held still under the chin', async () 
 
 test('getting the tracker may take long on a slow line, as long as something keeps coming', async () => {
   const { readFileSync } = await import('node:fs'), s = readFileSync(new URL('../site/tracker.js', import.meta.url), 'utf8');
-  assert.match(s, /'loaded' in data\) \{ pending\?\.again\(\)/); // what arrives winds the clock back
+  assert.match(s, /'loaded' in data\) \{ pending(?:\.get\(initId\))?\?\.again\(\)/); // what arrives winds the clock back
+});
+
+test('web shooter clamps targets inside the viewport bounds', () => {
+  const powers = new Powers(), W = 1000, H = 600;
+  const base = hand('pointing_up'), p = palmOf(base);
+  const nearEdge = move(base, 920 - p.x, 100 - p.y);
+  powers.see('web', [nearEdge], ['horns'], { u: 1, now: 1, W, H, colours: ['#fff'], stick: (pt) => pt });
+  assert.equal(powers.webs.length, 1);
+  const { x, y } = powers.webs[0].to;
+  assert.ok(x >= W * 0.05 && x <= W * 0.95, `expected x in viewport, got ${x}`);
+  assert.ok(y >= H * 0.06 && y <= H * 0.94, `expected y in viewport, got ${y}`);
+});
+
+test('Follow assigns persistent hand IDs and Signs preserve identity on hand dropout', () => {
+  const f = new Follow(0.3), signs = new Signs();
+  const f0 = hand('fist'), fp = palmOf(f0), left = move(f0, 250 - fp.x, 300 - fp.y);
+  const o0 = hand('left_hands'), op = palmOf(o0), right = move(o0, 750 - op.x, 300 - op.y);
+  const first = f.hands([left, right], 1.0);
+  assert.equal(first.length, 2);
+  assert.ok(first[0].id != null && first[1].id != null && first[0].id !== first[1].id);
+  const rightId = first[1].id;
+  // Swapped input order still preserves IDs
+  const swapped = f.hands([right, left], 1.05);
+  assert.equal(swapped[1].id, rightId);
+  // Seed Signs with both hands, then drop left hand
+  signs.see(first, 1.0);
+  const afterDrop = signs.see([first[1]], 1.05);
+  assert.equal(afterDrop[0], 'open', 'remaining hand keeps its own sign instead of inheriting dropped hand 0');
+});
+
+test('WorldView rotates pan with tilt and pauses hand grab briefly after pointer nudge', () => {
+  const wv = new WorldView();
+  wv.nudge(0, 0, 1, 0.75, 1.0);
+  const [x, y] = wv.nudge(0.1, 0, 1, 0, 1.1);
+  assert.ok(Math.abs(x - (-0.1 * Math.cos(-0.75))) < 1e-6 && Math.abs(y - (-0.1 * Math.sin(-0.75))) < 1e-6, `expected rotated pan, got (${x}, ${y})`);
+  // Hand see() during the 0.8s clutch window should not override pointer nudge
+  const o0 = hand('left_hands'), op = palmOf(o0);
+  const a = move(o0, 200 - op.x, 300 - op.y), b = move(o0, 800 - op.x, 300 - op.y);
+  const duringClutch = wv.see([a, b], 1000, 600, 1.3);
+  assert.deepEqual(duringClutch, wv.value());
+});
+
+test('Follow smooths 3D world landmarks alongside 2D points', () => {
+  const f = new Follow(0.3), o0 = hand('left_hands');
+  const h1 = o0.map((p) => ({ x: p.x, y: p.y, z: 0, w: [0, 0, 0] }));
+  const h2 = o0.map((p) => ({ x: p.x, y: p.y, z: 0, w: [1, 1, 1] }));
+  f.hands([h1], 1.0);
+  const [smoothed] = f.hands([h2], 1.016);
+  assert.ok(smoothed[0].w[0] > 0 && smoothed[0].w[0] < 0.9, `expected smoothed world x, got ${smoothed[0].w[0]}`);
 });

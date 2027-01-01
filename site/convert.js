@@ -2,9 +2,13 @@
 import { FFmpeg } from './vendor/ffmpeg/index.js';
 const at = (f) => new URL(`./vendor/ffmpeg/${f}`, import.meta.url).href;
 
-export async function convert(file, kind) {
+export async function convert(file, kind, { signal } = {}) {
+  if (file.size > 300 * 1024 * 1024) throw new Error('That file is too large to convert in the browser (max 300 MB).');
   const ff = new FFmpeg();
+  const onAbort = () => { try { ff.terminate(); } catch { /* already closed */ } };
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
+    if (signal?.aborted) throw new Error('Conversion cancelled.');
     await ff.load({ coreURL: at('ffmpeg-core.js'), wasmURL: at('ffmpeg-core.wasm') });
     await ff.createDir('/in');
     // Mounting reads the file piece by piece, so it doesn't have to fit in memory.
@@ -15,5 +19,5 @@ export async function convert(file, kind) {
     if (await ff.exec([...common, ...args])) throw new Error("Couldn't read that file. Try another one.");
     const out = args.at(-1);
     return new File([await ff.readFile(out)], file.name, { type: kind === 'song' ? 'audio/wav' : 'video/mp4' });
-  } catch (e) { throw new Error("Couldn't read that file. Try another one.", { cause: e }); } finally { ff.terminate(); }
+  } catch (e) { throw new Error(signal?.aborted ? 'Conversion cancelled.' : "Couldn't read that file. Try another one.", { cause: e }); } finally { signal?.removeEventListener('abort', onAbort); ff.terminate(); }
 }
