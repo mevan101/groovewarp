@@ -52,11 +52,18 @@ export function handShape(g, h) {
 
 // One odd look in between doesn't change a sign: a new one has to be seen twice running. A slow device looks too seldom to wait for that.
 export class Signs {
-  constructor() { this.was = []; }
+  constructor() { this.was = new Map(); }
   see(hands, now) {
     const slow = now - (this.at ?? now) > 0.09; this.at = now;
-    this.was = hands.map((h, i) => { const now = shapeOf(h), t = this.was[i]; return !t || slow || now === t.is || now === t.next ? { is: now } : { is: t.is, next: now }; });
-    return this.was.map((t) => t.is);
+    const next = new Map();
+    const out = hands.map((h, i) => {
+      const key = h.id ?? i, cur = shapeOf(h), t = this.was.get(key);
+      const entry = !t || slow || cur === t.is || cur === t.next ? { is: cur } : { is: t.is, next: cur };
+      next.set(key, entry);
+      return entry.is;
+    });
+    this.was = next;
+    return out;
   }
 }
 
@@ -106,7 +113,7 @@ export class Doorway {
 // spreading them zooms in, and turning the line between them tilts it.
 export class WorldView {
   constructor() { this.reset(); }
-  reset() { this.x = 0; this.y = 0; this.zoom = 1; this.turn = 0; this.grab = null; this.last = null; }
+  reset() { this.x = 0; this.y = 0; this.zoom = 1; this.turn = 0; this.grab = null; this.last = null; this.pausedUntil = 0; }
   value() { return [this.x, this.y, this.zoom, this.turn]; }
   clamp() {
     this.zoom = Math.max(0.65, Math.min(3.5, this.zoom));
@@ -116,16 +123,19 @@ export class WorldView {
     this.y = Math.max(-room, Math.min(room, this.y));
     return this.value();
   }
-  nudge(dx, dy, dz = 1, dt = 0) {
+  nudge(dx, dy, dz = 1, dt = 0, now = null, aspect = 1) {
     this.grab = null;
+    if (now != null) this.pausedUntil = now + 0.8;
+    else if (typeof performance !== 'undefined') this.pausedUntil = performance.now() / 1000 + 0.8;
     this.zoom *= dz;
-    this.x -= dx / this.zoom;
-    this.y -= dy / this.zoom;
+    const c = Math.cos(-this.turn), s = Math.sin(-this.turn), ax = dx * aspect;
+    this.x -= (ax * c - dy * s) / aspect / this.zoom;
+    this.y -= (ax * s + dy * c) / this.zoom;
     this.turn += dt;
     return this.clamp();
   }
   see(hands, W, H, now) {
-    if (hands.length < 2) { if (this.last != null && now - this.last > 0.3) this.grab = null; return this.value(); }
+    if (hands.length < 2 || now < this.pausedUntil) { if (this.last != null && now - this.last > 0.3) this.grab = null; return this.value(); }
     let pa = palmOf(hands[0]), pb = palmOf(hands[1]);
     if (!this.grab || this.last == null || now - this.last > 0.3) {
       if (pa.x > pb.x) [pa, pb] = [pb, pa];
@@ -139,7 +149,8 @@ export class WorldView {
     const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
     const dt = Math.max(0.001, now - this.last), wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
     const zoom = Math.max(0.65, Math.min(3.5, (g.zoom * span) / g.span)), turn = Math.max(-0.75, Math.min(0.75, g.turn + wrap(angle - g.angle)));
-    const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (center.x - g.center.x) / W / zoom)), ty = Math.max(-room, Math.min(room, g.y - (center.y - g.center.y) / H / zoom));
+    const aspect = W / H, ax = ((center.x - g.center.x) / W) * aspect, dy = (center.y - g.center.y) / H, c = Math.cos(-turn), s = Math.sin(-turn);
+    const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (ax * c - dy * s) / aspect / zoom)), ty = Math.max(-room, Math.min(room, g.y - (ax * s + dy * c) / zoom));
     const calm = 1 - Math.exp(-dt * 14);
     this.x += (tx - this.x) * calm; this.y += (ty - this.y) * calm; this.zoom += (zoom - this.zoom) * calm; this.turn += (turn - this.turn) * calm;
     this.last = now; return this.value();
@@ -215,23 +226,29 @@ export function steadyFrame(last, want, W, H) {
 const steady = (last, now, dt, size) => now.map((p, i) => {
   const o = last.points[i], v = last.speed[i], vx = (p.x - o.x) / dt, vy = (p.y - o.y) / dt, a = 1 / (1 + 1 / (6.283 * 1.5 * dt)); v.x += (vx - v.x) * a; v.y += (vy - v.y) * a;
   const cut = 1.8 + 3.2 * (Math.hypot(v.x, v.y) / size), k = Math.max(Math.min(1, dt * 5), 1 / (1 + 1 / (6.283 * cut * dt))); // with few looks a second, waiting shows more than shaking
-  return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: (o.z || 0) + ((p.z || 0) - (o.z || 0)) * k, ...(p.w && { w: p.w }) };
+  return { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: (o.z || 0) + ((p.z || 0) - (o.z || 0)) * k, ...(p.w && { w: o.w ? [0, 1, 2].map((j) => o.w[j] + (p.w[j] - o.w[j]) * k) : p.w }) };
 });
-const start = (points, at) => ({ points, at, speed: points.map(() => ({ x: 0, y: 0 })) });
+const start = (points, at, id = null) => ({ id, points: id != null ? Object.assign([...points], { id }) : points, at, speed: points.map(() => ({ x: 0, y: 0 })) });
 // Keeps each hand the same hand from look to look, and holds on for a moment when one is missed.
 export class Follow {
-  constructor(hold = 0.3) { this.hold = hold; this.known = []; this.last = null; }
+  constructor(hold = 0.3) { this.hold = hold; this.known = []; this.last = null; this.nextId = 1; }
   hands(found, now) {
     this.gap = (this.gap || 0) * 0.7 + Math.min(0.4, now - (this.before ?? now)) * 0.3; this.before = now; const hold = Math.max(this.hold, 2.5 * this.gap); // a slow device looks less often
     const left = [...found], next = [];
     const pair = found.length === 2 && Math.min(palmSize(found[0]), palmSize(found[1])) / Math.max(palmSize(found[0]), palmSize(found[1])) > 0.6;
+    if (this.known.length === 2 && left.length === 2) {
+      const [t0, t1] = this.known, [h0, h1] = left;
+      const d00 = far(palmOf(h0), palmOf(t0.points)), d11 = far(palmOf(h1), palmOf(t1.points));
+      const d01 = far(palmOf(h1), palmOf(t0.points)), d10 = far(palmOf(h0), palmOf(t1.points));
+      if (d01 + d10 < d00 + d11) left.reverse();
+    }
     for (const t of this.known) {
       const size = palmSize(t.points), reach = size * (2.5 + 6 * (now - t.at)); let best = -1, d = reach;
       left.forEach((h, i) => { const e = far(palmOf(h), palmOf(t.points)); if (e < d) { d = e; best = i; } });
-      if (best >= 0) { const [h] = left.splice(best, 1); t.points = steady(t, h, Math.max(0.008, now - t.at), size); t.at = now; t.sure ||= pair || !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
+      if (best >= 0) { const [h] = left.splice(best, 1); t.points = Object.assign(steady(t, h, Math.max(0.008, now - t.at), size), { id: t.id }); t.at = now; t.sure ||= pair || !this.onNeck(palmOf(h)) || far(palmOf(h), t.from) > size * 0.5; next.push(t); }
       else if (now - t.at < hold) next.push(t);
     }
-    for (const h of left) next.push({ ...start(h, now), from: palmOf(h), sure: pair || !this.onNeck(palmOf(h)) });
+    for (const h of left) next.push({ ...start(h, now, this.nextId++), from: palmOf(h), sure: pair || !this.onNeck(palmOf(h)) });
     if (next.length > 2) { const keep = new Set([...next].sort((a, b) => b.sure - a.sure || b.at - a.at).slice(0, 2)); this.known = next.filter((t) => keep.has(t)); }
     else this.known = next;
     return this.known.filter((t) => t.sure).map((t) => t.points);

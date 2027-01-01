@@ -25,16 +25,19 @@ float body(vec2 q, float lod) { return textureLod(mask, vec2(q.x, 1. - q.y), lod
 float soft(vec2 q, float lod) { return max(body(q, lod), hat(q, lod > 0. ? lod + 2. : 0.)); }
 vec2 worldAt(vec2 q) { float asp = size.x / size.y, s = sin(world.w), c = cos(world.w); vec2 p = mat2(c, -s, s, c) * ((q - .5) * vec2(asp, 1.) / world.z); if (world == vec4(0., 0., 1., 0.)) return q; p = p / vec2(asp, 1.) + .5 + world.xy; return 1. - abs(1. - mod(p, 2.)); } // past its edge the place goes on mirrored
 vec3 room(vec2 q, float lod) { q = worldAt(q); return mix(textureLod(place0, q, lod).rgb, textureLod(place1, q, lod).rgb, swap); }
-float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 12; i++) { float a = float(i) * .5236; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 12.; }
+float around(vec2 q, float r, float lod) { float s = 0.; vec2 k = r / vec2(256.); for (int i = 0; i < 8; i++) { float a = float(i) * .7854; s += soft(q + vec2(cos(a), sin(a)) * k * vec2(1., box.z * size.x / (box.w * size.y)), lod); } return s / 8.; }
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rnd(i), rnd(i + vec2(1., 0.)), f.x), mix(rnd(i + vec2(0., 1.)), rnd(i + 1.), f.x), f.y); }
 // Broken plates: how far to the nearest crack, and a number for each plate.
 vec2 plates(vec2 p) { vec2 id = floor(p); float a = 9., b = 9., n = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = id + vec2(x, y); float d = length(c + .15 + .7 * vec2(rnd(c), rnd(c + 7.7)) - p); if (d < a) { b = a; a = d; n = rnd(c + 3.3); } else if (d < b) b = d; } return vec2(b - a, n); }
 // Turns whoever is there into something else. The pattern is fixed to the head, so it moves and grows with the body.
-vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
+vec3 changed(vec3 me, vec3 bg, vec2 q, vec2 f, float m) {
   float s = sin(-heroAt.w), k = cos(-heroAt.w); vec2 p = mat2(k, s, -s, k) * ((q - heroAt.xy) * vec2(size.x / size.y, 1.)) / max(.16, heroAt.z); float y = dot(me, vec3(.299, .587, .114)), front = hero * 1.75 - length(p - vec2(0., 1.1)) / 9.5 - noise(p * 2.6) * .16; if (hero < .995 && front <= 0.) return me;
   float full = hero >= .995 ? 1. : smoothstep(0., .05, front), hot = (1. - smoothstep(.0, .11, front)) * step(hero, .995); vec3 c;
-  vec3 N = normalize(vec3(-dFdx(y) * 24., -dFdy(y) * 24., 1.)); float fres = pow(1. - smoothstep(.42, .98, m), 1.6);
+  vec2 tx = 2. / max(frameSize, vec2(64.));
+  float gx = dot(pic(clamp(f + vec2(tx.x, 0.), 0., 1.), 1.) - pic(clamp(f - vec2(tx.x, 0.), 0., 1.), 1.), vec3(.299, .587, .114));
+  float gy = dot(pic(clamp(f + vec2(0., tx.y), 0., 1.), 1.) - pic(clamp(f - vec2(0., tx.y), 0., 1.), 1.), vec3(.299, .587, .114));
+  vec3 N = normalize(vec3(-gx * 10., -gy * 10., 1.)); float fres = pow(1. - smoothstep(.42, .98, m), 1.6);
   if (heroKind == 1) { // volcanic basalt stone with glowing magma fissures
     vec2 big = plates(p * 2.1 + .35 * vec2(noise(p * 3.), noise(p * 3. + 9.))), few = plates(p * 6.3);
     float fbm = noise(p * 14.) * .6 + noise(p * 32.) * .4, h = min(big.x * 1.6, .5) + min(few.x, .2) * .45 + fbm * .1;
@@ -61,8 +64,8 @@ vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
   } else if (heroKind == 4) { // volumetric chromatic hologram
     float scan = .74 + .26 * sin(q.y * size.y * 1.15 / max(1., size.y / 540.)), roll = smoothstep(.06, .0, abs(fract(q.y * .85 - time * .25) - .5));
     float jitter = step(.96, rnd(vec2(floor(q.y * 28.), floor(time * 14.)))) * .006;
-    float yR = dot(pic(clamp(q + vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
-    float yB = dot(pic(clamp(q - vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
+    float yR = dot(pic(clamp(f + vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
+    float yB = dot(pic(clamp(f - vec2(jitter + .002, 0.), 0., 1.), 0.), vec3(.299, .587, .114));
     vec3 holo = vec3(glowColour.r * (.16 + 1.35 * smoothstep(.0, .8, yR)), glowColour.g * (.16 + 1.35 * smoothstep(.0, .8, y)), glowColour.b * (.16 + 1.35 * smoothstep(.0, .8, yB)));
     c = holo * scan + glowColour * roll * .55 + vec3(1.) * smoothstep(.62, 1., y) * .38;
     c = mix(bg, c, .84 - .1 * sin(time * 23.) * sin(time * 7.)) + glowColour * fres * 1.05;
@@ -92,16 +95,16 @@ vec3 changed(vec3 me, vec3 bg, vec2 q, float m) {
 float person(vec2 q) {
   float m = body(q, 0.), near = bare > 0. ? body(q, 3.) : m;
   if (m < 0.03 || min(m, near) > 0.97) return m;
-  vec3 me = pic(q, 0.), one = vec3(0.); vec2 px = 2.2 / vec2(256.); float sum = 0., all = 0., n = .001;
-  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+  vec3 me = pic(q, 0.), one = vec3(0.); vec2 px = 3.2 / vec2(256.); float sum = 0., all = 0., n = .001;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 d = vec2(x, y); vec3 a = pic(q + d * px, 1.), c = a - me; float b = body(q + d * px, 0.);
-    float w = exp(-dot(c, c) * 70. - dot(d, d) * 0.18); sum += w * b; all += w; b = max(0., b - .6); one += a * b; n += b;
+    float w = exp(-dot(c, c) * 75. - dot(d, d) * 0.25); sum += w * b; all += w; b = max(0., b - .6); one += a * b; n += b;
   }
   m = sum / all; if (bare <= 0.) return m;
   // It is known what the empty room looks like there, so every doubtful dot is compared with that and with the person.
   // Colour counts more than brightness, so skin in front of a pale wall stays. Where the two look alike, nothing is taken away.
   vec4 r = vec4(0.); for (float lod = 3.2; lod < 8. && r.a < .03; lod += 1.4) r = textureLod(plate, vec2(q.x, 1. - q.y), lod);
-  vec3 empty = r.rgb / r.a, far = one / n - empty, d = me - empty; float apart = dot(far, far), known = smoothstep(.01, .04, r.a), alike = known * smoothstep(.035, .12, apart), like = clamp(dot(d, far) / max(.001, apart), 0., 1.), grey = dot(d, vec3(.3333)), other = length(vec2(grey * .8, length(d - grey) * 2.2));
+  vec3 empty = r.rgb / max(r.a, 1e-4), far = one / n - empty, d = me - empty; float apart = dot(far, far), known = smoothstep(.01, .04, r.a), alike = known * smoothstep(.035, .12, apart), like = clamp(dot(d, far) / max(.001, apart), 0., 1.), grey = dot(d, vec3(.3333)), other = length(vec2(grey * .8, length(d - grey) * 2.2));
   m *= 1. - alike * (1. - smoothstep(.09, .17, other)) * (1. - smoothstep(.12, .5, like));
   // A mix of the two is the soft edge of hair and fingers.
   m = mix(m, min(m, smoothstep(.08, .7, like)), alike * (1. - smoothstep(.05, .1, length(d - far * like))) * (1. - smoothstep(.9, .99, near)));
@@ -144,15 +147,17 @@ void main() {
       if (l > .02) me = mix(me, pic(clamp(f + way / l * d * 2.6, 0., 1.), 1.), .85 * (1. - smoothstep(.55, .985, m)));
     }
     if (hat(f, 0.) < .5) me = clamp((me - tone.x) * tone.y, 0., 1.);
-    if (hero > 0.) me = changed(me, bg, q, m);
-    // The room lights the people from 4 directions: ambient tint, side rim lamps, and floor bounce light.
-    vec3 all = room(vec2(q.x, .38), 7.), floorB = room(vec2(q.x, .88), 6.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
-    float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
-    me *= mix(vec3(1.), mix(vec3(1.), tint, .34) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .28 * light);
-    vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), up = soft(f - vec2(0., px.y), 1.5) - soft(f + vec2(0., px.y), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
-    float night = 1. - .82 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
-    me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.75 * m + floorB * max(up, 0.) * .75 * m + all * edge * .36) * night * light;
-    me = mix(me, room(b, 4.) * roomLight, edge * .24 * light);
+    if (hero > 0.) me = changed(me, bg, q, f, m);
+    if (light > 0.001) {
+      // The room lights the people from 4 directions: ambient tint, side rim lamps, and floor bounce light.
+      vec3 all = room(vec2(q.x, .38), 7.), floorB = room(vec2(q.x, .88), 6.), left = room(vec2(max(0., q.x - .35), .35), 5.), right = room(vec2(min(1., q.x + .35), .35), 5.);
+      float top = max(max(all.r, all.g), max(all.b, .1)), sum = dot(all, vec3(.299, .587, .114)); vec3 tint = all / top;
+      me *= mix(vec3(1.), mix(vec3(1.), tint, .34) * clamp(1.03 + sum * .3, 1., 1.12), light); me = clamp(me, 0., 1.); me = mix(me, me * me * (3. - 2. * me), .28 * light);
+      vec2 px = 3. / vec2(256.); float turn = soft(f + vec2(px.x, 0.), 1.5) - soft(f - vec2(px.x, 0.), 1.5), up = soft(f - vec2(0., px.y), 1.5) - soft(f + vec2(0., px.y), 1.5), edge = m * (1. - smoothstep(.45, .95, soft(f, 2.2)));
+      float night = 1. - .82 * smoothstep(.12, .45, sum); // in a dark room the lamps draw an edge on people; in daylight they don't
+      me += ((left * max(turn, 0.) + right * max(-turn, 0.)) * 1.75 * m + floorB * max(up, 0.) * .75 * m + all * edge * .36) * night * light;
+      me = mix(me, room(b, 4.) * roomLight, edge * .24 * light);
+    }
     c = mix(bg, me, m); }
   } else {
     float s = inside(f);
@@ -164,7 +169,7 @@ void main() {
       c = pic(f, 0.);
       if (hero > 0.) {
         float e = .06 + softness * .2, m = soft(f, 5.) < .004 ? 0. : max(smoothstep(firm - e, firm + e, person(f)), hat(f, 0.));
-        if (m > .003) { c = mix(c, changed(c, c, q, m), m); who = m; }
+        if (m > .003) { c = mix(c, changed(c, c, q, f, m), m); who = m; }
       }
     }
   }
@@ -317,13 +322,13 @@ export class Stage {
   // Phones take the graphics memory away, for example after switching apps. Whoever draws with this then has to make a new one.
   get lost() { return this.g.isContextLost(); }
   program(frag, vert = VERT) {
-    const { g } = this, p = g.createProgram();
+    const { g } = this, p = g.createProgram(), sh = [];
     for (const [type, src] of [[g.VERTEX_SHADER, vert], [g.FRAGMENT_SHADER, frag]]) {
       const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s);
       if (!g.getShaderParameter(s, g.COMPILE_STATUS) && !g.isContextLost()) throw new Error(`Drawing failed to start: ${g.getShaderInfoLog(s)}`);
-      g.attachShader(p, s);
+      g.attachShader(p, s); sh.push(s);
     }
-    g.bindAttribLocation(p, 0, 'p'); g.linkProgram(p);
+    g.bindAttribLocation(p, 0, 'p'); g.linkProgram(p); sh.forEach((s) => g.deleteShader(s));
     const at = {}, n = g.getProgramParameter(p, g.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const u = g.getActiveUniform(p, i); at[u.name] = [g.getUniformLocation(p, u.name), u.type]; }
     return { p, at };
@@ -429,7 +434,7 @@ export class Stage {
       glow: fx.outline === 'glow' ? 1 : 0, line: fx.outline === 'line' ? 1 : 0, sticker: fx.outline === 'sticker' ? 1 : 0, title: this.t.title, behind: back ? title : 0, glowColour: rgb(fx.outlineColour),
     });
     this.run(this.pFilm, to, {
-      scene: this.scene.tex, title: this.t.title, border: this.t.border, words: this.t.words, size: [W, H], time: time % 60, on: look ? 1 : 0, white: Math.max(white, m.white), titleOn: back ? 0 : title, titlePop: pop, wordsOn: words ? 1 : 0, wordsPop, borderOn: border && look ? 1 : 0,
+      scene: this.scene.tex, title: this.t.title, border: this.t.border, words: this.t.words, size: [W, H], time: time % 3600, on: look ? 1 : 0, white: Math.max(white, m.white), titleOn: back ? 0 : title, titlePop: pop, wordsOn: words ? 1 : 0, wordsPop, borderOn: border && look ? 1 : 0,
       zoom: m.zoom, turn: m.turn, slide: m.slide, smear: m.smear, split: m.split, flip: m.flip, extra: look ? EXTRAS.indexOf(fx.extra) : 0, extraPower: fx.extraPower / 100, extraBeat: pulse, drawn: drawn || DRAWN.indexOf(fx.drawn), sharp, ...gradeOf(look || 'clean', fx),
     });
   }

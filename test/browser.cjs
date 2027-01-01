@@ -352,6 +352,16 @@ writeFileSync(at('bad.mp4'), 'not a video');
       await page.reload(); await page.waitForFunction(() => document.querySelector('[name=scene]:checked')); assert.deepEqual(await now(), other);
       assert.deepEqual(seen.errors, []);
     },
+    async 'a camera that starts with a dark picture still sees the person in the next one'() {
+      const page = await browser.newPage(); await page.goto(`${URL_}live.html`);
+      await page.route('**/who.jpg', (r) => r.fulfill({ path: `${__dirname}/person.jpg` }));
+      const kept = await page.evaluate(async () => {
+        const { openEyes } = await import('./look.js'), eyes = await openEyes({ delegate: 'CPU' }), i = new Image(); i.src = 'who.jpg'; await i.decode();
+        const c = new OffscreenCanvas(640, 640), g = c.getContext('2d'); g.fillRect(0, 0, 640, 640); await eyes(c, true);
+        g.drawImage(i, 0, 0, 640, 640); const { mask, dark } = await eyes(c, true); return [mask.data.reduce((a, b) => a + b, 0) / mask.data.length / 255, dark];
+      });
+      assert.ok(kept[0] > 0.2 && kept[1] === 0, `seen right away: ${kept}`); await page.close();
+    },
     async 'after the graphics are taken away both pages go on, and the camera can be turned off'() {
       // Phones do this when somebody switches apps.
       const watchGl = () => { window.graphics = []; const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { const g = get.call(this, t, ...a); if (g && t === 'webgl2' && !window.graphics.includes(g)) window.graphics.push(g); return g; }; };

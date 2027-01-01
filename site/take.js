@@ -5,7 +5,9 @@ export async function hand(file) {
 }
 export async function receive() {
   try {
-    const c = await caches.open(PLACE), r = await c.match(NAME); await caches.delete(PLACE); if (!r) return null;
-    return new File([await r.blob()], r.headers.get('x-name') || 'recording.mp4', { type: r.headers.get('content-type') || 'video/mp4' });
+    const c = await caches.open(PLACE), r = await c.match(NAME); if (!r) return null;
+    const blob = await r.blob();
+    await caches.delete(PLACE);
+    return new File([blob], r.headers.get('x-name') || 'recording.mp4', { type: r.headers.get('content-type') || 'video/mp4' });
   } catch { return null; }
 }

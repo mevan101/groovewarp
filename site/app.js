@@ -354,6 +354,7 @@ const hits = hitPicker($('from-hit'), {
 // ---- Clips ----
 const clipSay = (text, bad = false) => { say($('dropNote'), text, bad); say($('clipNote'), text, bad); };
 const PROMISE = $('dropNote').textContent, LIMIT = $('clipNote').textContent;
+$('videoDrop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('video').click(); } };
 let filming = 0;
 async function takeClips(list) {
   if (state.busy) return; // the video being made needs its clips as they are

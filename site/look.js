@@ -56,13 +56,13 @@ export async function openEyes(known = {}, tell = () => {}) {
   const first = ['models/hand_landmarker.task', 'models/face_landmarker.task', 'models/selfie_segmenter.tflite', ...(kind === 'module_internal' ? ['vendor/vision/vision_wasm_module_internal.wasm'] : [])], said = () => tell(share(first));
   for (const n of first) (n.endsWith('.wasm') ? (engine ||= grab(n, said).then((b) => WebAssembly.compile(b)).catch((e) => { engine = null; throw e; })) : grab(n, said)).catch(() => {});
   const { make, end } = await toolbox();
-  const small = { a: surface(2, 2), b: surface(NEAR, NEAR), c: surface(16, 16), d: surface(2, 2), e: surface(2, 2) };
+  const small = { a: surface(2, 2), b: surface(NEAR, NEAR), c: surface(16, 16), d: surface(2, 2), e: surface(2, 2), f: surface(2, 2) };
   const all = async (delegate) => ({
     delegate,
     // This one follows hands from picture to picture, which holds on to fists, quick hands and hands far away much better than finding them anew each time.
     // It has to be fairly sure, or necks and arms are taken for hands.
     hands: await make(HandLandmarker, 'hand_landmarker.task', delegate, { runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.55, minTrackingConfidence: 0.5 }),
-    face: await make(FaceLandmarker, 'face_landmarker.task', delegate, { runningMode: 'IMAGE', numFaces: 1, minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.45 }),
+    face: await make(FaceLandmarker, 'face_landmarker.task', delegate, { runningMode: 'VIDEO', numFaces: 1, minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.45 }),
     people: await make(ImageSegmenter, 'selfie_segmenter.tflite', delegate, { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false }), simple: true,
   });
   let clock = 0, eyes, looks = 0, gain = 0, cost = 0, faces = [], mask = null, lastFace = null, zone = null, held = null, frame = null;
@@ -75,7 +75,7 @@ export async function openEyes(known = {}, tell = () => {}) {
     // Someone further away is looked at closer, or their arms and legs would be only a few dots wide. Now and then the whole picture is checked for others.
     const part = zone && !eyes.simple && looks % 8 ? zone : null, picture = part ? { width: part[2], height: part[3] } : whole;
     const [w, h] = fit(picture, MASK); if (small.a.width !== w || small.a.height !== h) { small.a.width = w; small.a.height = h; }
-    small.a.getContext('2d').drawImage(whole, part ? part[0] : 0, part ? part[1] : 0, picture.width, picture.height, 0, 0, w, h);
+    small.a.getContext('2d', { willReadFrequently: true }).drawImage(whole, part ? part[0] : 0, part ? part[1] : 0, picture.width, picture.height, 0, 0, w, h);
     const r = eyes.people.segmentForVideo(small.a, tick());
     try {
       // The quick model sees the cropped picture too. Put its mask back in whole-picture
@@ -83,39 +83,38 @@ export async function openEyes(known = {}, tell = () => {}) {
       if (eyes.simple) return stay(spread(simple(r.confidenceMasks[0], picture, part), part, whole));
       const back = r.confidenceMasks[0], sure = back.getAsFloat32Array(), kind = r.categoryMask.getAsUint8Array().slice(), data = new Uint8ClampedArray(sure.length);
       for (let i = 0; i < data.length; i++) data[i] = (1 - sure[i]) * 255;
-      // Each finder misses things that the other one sees, so what the small one is sure of is added.
+      // Each finder misses things that the other one sees, so what the small one is sure of is added without dragging background halos in.
       const also = eyes.second?.segmentForVideo(small.a, tick());
-      if (also) { const m = also.confidenceMasks[0].getAsFloat32Array(); for (let i = 0; i < data.length; i++) if (m[i] > 0.25) data[i] = Math.max(data[i], Math.min(1, (m[i] - 0.25) / 0.35) * 255); also.close(); }
+      if (also) { const m = also.confidenceMasks[0].getAsFloat32Array(); for (let i = 0; i < data.length; i++) if (m[i] > 0.35 && (data[i] > 35 || m[i] > 0.65)) data[i] = Math.max(data[i], Math.min(1, (m[i] - 0.35) / 0.35) * 255); also.close(); }
       return stay(spread({ w: back.width, h: back.height, data, kind }, part, whole));
     } finally { r.close(); }
   };
-  // Puts a closer look back where it belongs in the whole picture.
+  // Puts a closer look back where it belongs in the whole picture at a fixed resolution so outline canvases never thrash size.
   const spread = (m, part, whole) => {
-    if (!part) return m; const [w, h] = fit(whole, CLOSE), kx = w / whole.width, ky = h / whole.height, out = { w, h, data: new Uint8ClampedArray(w * h), kind: new Uint8Array(w * h) };
+    if (!part) return m; const [w, h] = fit(whole, MASK), kx = w / whole.width, ky = h / whole.height, out = { w, h, data: new Uint8ClampedArray(w * h), kind: new Uint8Array(w * h) };
     for (let y = Math.max(0, Math.ceil(part[1] * ky)); y < Math.min(h, (part[1] + part[3]) * ky); y++) for (let x = Math.max(0, Math.ceil(part[0] * kx)); x < Math.min(w, (part[0] + part[2]) * kx); x++) {
       const i = Math.min(m.h - 1, Math.floor(((y / ky - part[1]) / part[3]) * m.h)) * m.w + Math.min(m.w - 1, Math.floor(((x / kx - part[0]) / part[2]) * m.w)); out.data[y * w + x] = m.data[i]; out.kind[y * w + x] = m.kind[i];
     }
     return out;
   };
-  // Once a dot is known to be somebody, it takes a look that is quite sure of the room to lose it again. One doubtful look isn't enough.
-  // Scales across cropped/full-frame mask sizes so the 8-frame full-picture check never flickers the outline.
+  // Non-recursive temporal persistence: stores the raw mask before blending so moving limbs never leave long ghost trails.
   const stay = (m) => {
-    const now = performance.now() / 1000, keep = held ? Math.exp((held.at - now) * 4.5) : 0; // for a moment, however often it looks
+    const now = performance.now() / 1000, keep = held ? Math.exp((held.at - now) * 5.5) : 0, raw = m.data.slice();
     if (keep > 0.2) {
       if (held.w === m.w && held.h === m.h) {
-        for (let i = 0; i < m.data.length; i++) if (held.data[i] > 120 && m.data[i] > 14 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
+        for (let i = 0; i < m.data.length; i++) if (held.data[i] > 140 && m.data[i] > 24 && m.data[i] < held.data[i]) m.data[i] = Math.max(m.data[i], held.data[i] * keep);
       } else {
         const kx = held.w / m.w, ky = held.h / m.h;
         for (let y = 0; y < m.h; y++) {
           const hy = Math.min(held.h - 1, Math.floor(y * ky)) * held.w, my = y * m.w;
           for (let x = 0; x < m.w; x++) {
             const hi = hy + Math.min(held.w - 1, Math.floor(x * kx)), mi = my + x;
-            if (held.data[hi] > 120 && m.data[mi] > 14 && m.data[mi] < held.data[hi]) m.data[mi] = Math.max(m.data[mi], held.data[hi] * keep);
+            if (held.data[hi] > 140 && m.data[mi] > 24 && m.data[mi] < held.data[hi]) m.data[mi] = Math.max(m.data[mi], held.data[hi] * keep);
           }
         }
       }
     }
-    held = { at: now, w: m.w, h: m.h, data: m.data.slice() }; return m;
+    held = { at: now, w: m.w, h: m.h, data: raw }; return m;
   };
   // Where to look closer next time: around everyone and any tracked hands, with room for arms. Null when they fill most of the picture.
   const around = ({ w, h, data }, W, H, tracked = []) => {
@@ -131,7 +130,7 @@ export async function openEyes(known = {}, tell = () => {}) {
     const sure = m.getAsFloat32Array(), w = m.width, h = m.height, data = new Uint8ClampedArray(sure.length), kind = new Uint8Array(sure.length), f = follow.last?.points;
     for (let i = 0; i < data.length; i++) { const k = Math.min(1, Math.max(0, (sure[i] - 0.12) / 0.5)); data[i] = 255 * k * k * (3 - 2 * k); } // it is often unsure about sleeves
     if (f && small.a.width === w) {
-      const px = small.a.getContext('2d').getImageData(0, 0, w, h).data, ox = part?.[0] || 0, oy = part?.[1] || 0, kx = w / picture.width, ky = h / picture.height;
+      const px = small.a.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, ox = part?.[0] || 0, oy = part?.[1] || 0, kx = w / picture.width, ky = h / picture.height;
       const point = (p) => [Math.min(w - 1, Math.max(0, Math.round((p.x - ox) * kx))), Math.min(h - 1, Math.max(0, Math.round((p.y - oy) * ky)))];
       const tone = (i) => { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], y = r * 0.3 + g * 0.59 + b * 0.11 + 12; return [r / y, b / y]; };
       const cheek = [50, 280, 151].map((n) => { const [x, y] = point(f[n]); return tone(y * w + x); }), mine = [0, 1].map((n) => cheek.map((c) => c[n]).sort((a, b) => a - b)[1]);
@@ -144,7 +143,9 @@ export async function openEyes(known = {}, tell = () => {}) {
   };
   // When even the brightest parts are dark, the trackers get a brighter copy. The picture on the page stays as it is.
   const brighten = (picture) => {
-    if (looks % 12 === 0) { const g = small.c.getContext('2d', { willReadFrequently: true }); g.drawImage(picture, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; const l = Array.from({ length: 256 }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11).sort((a, b) => a - b)[230]; gain = l < 42 ? 2 : l < 84 ? 1 : 0; }
+    // While it counts as dark, or has only just begun, every look checks again: cameras start with a black picture, and a room that
+    // is brightened by mistake hides everybody in it.
+    if (gain || looks < 12 || looks % 6 === 0) { const g = small.c.getContext('2d', { willReadFrequently: true }); g.drawImage(picture, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; const l = Array.from({ length: 256 }, (_, i) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11).sort((a, b) => a - b)[230]; const was = gain, edge = (n) => (was >= n ? 1.12 : 1); gain = l < 42 * edge(2) ? 2 : l < 84 * edge(1) ? 1 : 0; }
     if (!gain) return picture;
     if (small.d.width !== picture.width || small.d.height !== picture.height) { small.d.width = picture.width; small.d.height = picture.height; }
     const g = small.d.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(picture, 0, 0); g.globalCompositeOperation = 'lighter';
@@ -180,15 +181,17 @@ export async function openEyes(known = {}, tell = () => {}) {
       hands = handsIn(small.e, 0, 0, W, H).filter((h) => isHand(h, W, H));
       if (hands.length) frame = null;
     }
+    let ranFace = false;
     if (!wantFace) faces = [];
     else if (wantFace === 'always' || !faces.length || (slow ? looks % 4 === 1 : looks % 3 === 1)) {
-      const see = (from, x, y, w, h) => eyes.face.detect(from).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
+      ranFace = true;
+      const see = (from, x, y, w, h) => eyes.face.detectForVideo(from, tick()).faceLandmarks.map((f) => inPixels(f, x, y, w, h));
       let faceSource = !frame && part !== seen ? part : seen;
       if (faceSource === seen && Math.max(W, H) > 640) {
         const [fw, fh] = fit(seen, 640);
-        if (small.e.width !== fw || small.e.height !== fh) { small.e.width = fw; small.e.height = fh; }
-        small.e.getContext('2d').drawImage(seen, 0, 0, W, H, 0, 0, fw, fh);
-        faceSource = small.e;
+        if (small.f.width !== fw || small.f.height !== fh) { small.f.width = fw; small.f.height = fh; }
+        small.f.getContext('2d').drawImage(seen, 0, 0, W, H, 0, 0, fw, fh);
+        faceSource = small.f;
       }
       faces = see(faceSource, 0, 0, W, H);
       // Small faces are found by looking closer.
@@ -196,8 +199,9 @@ export async function openEyes(known = {}, tell = () => {}) {
       lastFace = faces[0] || lastFace;
     }
     const now = performance.now(), took = now - began; if (++looks > 3) cost = cost ? cost * 0.85 + took * 0.15 : took;
-    const face = follow.face(faces[0] || null, now / 1000), k = mask.w / W, edges = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
-    const data = onlyPeople(mask, edges), worn = new Uint8ClampedArray(data.length); for (let i = 0; i < worn.length; i++) { const k = mask.kind[i]; worn[i] = k === 1 || k === 2 || k === 3 ? 0 : data[i]; } // clothes: whatever of them isn't hair, skin or face
+    const face = !wantFace ? follow.face(null, now / 1000) : ranFace ? follow.face(faces[0] || null, now / 1000) : follow.last?.points || null;
+    const k = mask.w / W, edges = face && [Math.min(face[234].x, face[454].x) * k, face[10].y * k, Math.max(face[234].x, face[454].x) * k, face[152].y * k];
+    const data = onlyPeople(mask, edges), worn = new Uint8ClampedArray(data.length); for (let i = 0; i < worn.length; i++) { const c = mask.kind[i]; worn[i] = (eyes.simple ? (c === 1 || c === 2 || c === 3) : c !== 4) ? 0 : data[i]; } // clothes only (never background k===0 in multiclass)
     const trackedHands = follow.hands(hands, now / 1000);
     const outline = { w: mask.w, h: mask.h, data, worn }; zone = around(outline, W, H, trackedHands);
     return { hands: trackedHands, face, mask: outline, took, dark: gain, on: eyes.delegate + (eyes.simple ? ' small' : '') };
@@ -205,7 +209,7 @@ export async function openEyes(known = {}, tell = () => {}) {
 
   // Graphics hardware is usually far quicker, but not everywhere, so both are timed once and the better one stays. The next visit goes straight to it.
   const blank = surface(640, 360); blank.getContext('2d').fillRect(0, 0, 640, 360);
-  const time = () => { let best = Infinity; for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.face.detect(blank); eyes.hands.detectForVideo(blank, tick()); if (i) best = Math.min(best, performance.now() - t); } return best; };
+  const time = () => { let best = Infinity; for (let i = 0; i < 3; i++) { const t = performance.now(); eyes.face.detectForVideo(blank, tick()); eyes.hands.detectForVideo(blank, tick()); if (i) best = Math.min(best, performance.now() - t); } return best; };
   const start = async () => {
     if (known.delegate) try { eyes = await all(known.delegate); eyes.hands.detectForVideo(blank, tick()); return; } catch (e) { console.warn(e); shut(eyes); eyes = null; known = {}; }
     let quick = Infinity;
@@ -231,8 +235,8 @@ export async function openEyes(known = {}, tell = () => {}) {
       if (eyes.delegate !== 'GPU') throw e;
       console.warn(e); shut(eyes); known.small = true;
       eyes = await all('CPU'); mask = null; faces = []; lastFace = null; zone = null; held = null; frame = null; cost = 0; looks = 0;
-      return look(picture, wantFace);
+      return { ...look(picture, wantFace), fallback: 'CPU' };
     }
   };
-  return Object.assign(safely, { mesh: MESH, delegate: eyes.delegate, grow });
+  return Object.assign(safely, { mesh: MESH, delegate: eyes.delegate, grow, close: () => shut(eyes) });
 }

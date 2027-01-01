@@ -104,6 +104,7 @@ export class Dresser {
   draw(frame, w, h, people, hands = []) {
     if (!this.head) return null; // still loading
     const all = people.map((p) => ({ ...p, pose: poseOf(face, p.points), wear: p.wear.filter((x) => this.things.has(x.id)) })).filter((p) => p.pose && p.wear.length && p.show > 0); if (!all.length || !this.head) return null;
+    all.sort((a, b) => b.pose.scale - a.pose.scale); if (all.length > 6) all.length = 6;
     const { g, stage } = this; this.surface(w, h);
     g.bindFramebuffer(g.FRAMEBUFFER, this.many); g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clearDepth(1); g.depthMask(true); g.colorMask(true, true, true, true); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.enable(g.DEPTH_TEST); g.depthFunc(g.LEQUAL);
     all.sort((a, b) => a.pose.scale - b.pose.scale); const heads = [], front = new Float32Array(hands.flatMap(handParts));

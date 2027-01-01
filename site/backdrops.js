@@ -35,7 +35,14 @@ export function ownPlace(image, id) { cache.set(id, Promise.resolve([image, imag
 // Loads both pictures of a place, in the shape closest to the one asked for, and returns how to draw them.
 export async function getPlace(name, w, h) {
   const own = cache.get(name), key = own ? name : `${name}-${w >= h ? 'wide' : 'tall'}`;
-  if (!cache.has(key)) cache.set(key, Promise.all([0, 1].map((b) => fetchPicture(new URL(`./places/${key}-${b}.webp`, import.meta.url).href))).catch(() => { cache.delete(key); throw new Error("Couldn't load that place. Check your connection and try again."); }));
+  if (!cache.has(key)) {
+    if (cache.size >= 16) {
+      for (const k of cache.keys()) if (k.includes('-wide') || k.includes('-tall')) { cache.delete(k); break; }
+    }
+    cache.set(key, Promise.all([0, 1].map((b) => fetchPicture(new URL(`./places/${key}-${b}.webp`, import.meta.url).href))).catch(() => { cache.delete(key); throw new Error("Couldn't load that place. Check your connection and try again."); }));
+  } else {
+    const val = cache.get(key); cache.delete(key); cache.set(key, val);
+  }
   const two = await cache.get(key);
   return { key: `${key}${w}x${h}`, name, draw: (W, H, beat) => cover(two[beat], W, H) };
 }

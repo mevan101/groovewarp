@@ -24,7 +24,7 @@ const SCALE = [220, 261.6, 293.7, 329.6, 440, 523.3, 587.3, 659.3];
 const NOTE_NAMES = ['A3', 'C4', 'D4', 'E4', 'A4', 'C5', 'D5', 'E5'];
 
 export class Effects {
-  constructor() { this.bits = []; this.ink = []; this.pens = new Map(); this.was = []; this.rings = []; this.echoes = []; this.down = new Set(); this.trails = []; }
+  constructor() { this.bits = []; this.ink = []; this.pens = new Map(); this.was = new Map(); this.lastPos = new Map(); this.rings = []; this.echoes = []; this.down = new Set(); this.trails = []; }
   set({ thickness = 1, glowing = 1 }) { thick = thickness; glow = glowing; }
   spark(x, y, vx, vy, colour, life = 1, size = 1, kind = 'dot', text = null) { if (this.bits.length < 1100) this.bits.push({ x, y, vx, vy, colour, life, full: life, size, kind, text, spin: Math.random() * 6 }); }
 
@@ -117,15 +117,21 @@ export class Effects {
     g.save(); g.globalCompositeOperation = 'screen'; g.drawImage(all, 0, 0, g.canvas.width, g.canvas.height); g.restore();
   }
 
-  sparks(hands, shapes, { u, colours, pulse, dt, amount = 1 }, g = null) {
-    this.was.length = hands.length;
-    this.lastPos ||= []; this.lastPos.length = hands.length;
+  sparks(hands, shapes, { u, colours, pulse, dt, amount = 1, fresh = true }, g = null) {
+    if (!(this.was instanceof Map)) this.was = new Map(Array.isArray(this.was) ? this.was.map((v, i) => [i, v]) : []);
+    if (!(this.lastPos instanceof Map)) this.lastPos = new Map();
+    const alive = new Set();
     hands.forEach((h, i) => {
-      const c = palmOf(h), r = palmSize(h), was = this.was[i], prev = this.lastPos[i];
-      const vx = prev && dt > 0 ? Math.max(-600 * u, Math.min(600 * u, (c.x - prev.x) / dt)) : 0;
-      const vy = prev && dt > 0 ? Math.max(-600 * u, Math.min(600 * u, (c.y - prev.y) / dt)) : 0;
+      const key = h.id ?? i; alive.add(key);
+      const c = palmOf(h), r = palmSize(h), was = this.was.get(key), prev = this.lastPos.get(key);
+      let vx = prev?.vx || 0, vy = prev?.vy || 0;
+      if (fresh) {
+        const span = prev ? Math.max(0.016, dt) : 0;
+        vx = prev && span ? Math.max(-600 * u, Math.min(600 * u, (c.x - prev.x) / span)) : 0;
+        vy = prev && span ? Math.max(-600 * u, Math.min(600 * u, (c.y - prev.y) / span)) : 0;
+        this.lastPos.set(key, { x: c.x, y: c.y, vx, vy });
+      }
       const speed = Math.hypot(vx, vy) / (u || 1);
-      this.lastPos[i] = { x: c.x, y: c.y };
       const pick = () => colours[Math.floor(Math.random() * colours.length)];
       if (shapes[i] === 'open' || (shapes[i] !== 'fist' && speed > 220)) {
         const boost = 1 + Math.min(2.2, speed / 260);
@@ -144,8 +150,10 @@ export class Effects {
           const a = Math.random() * 6.283, d = r * 2.1; this.spark(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, -Math.cos(a) * d * 2.6, -Math.sin(a) * d * 2.6, pick(), 0.42, 1.1, 'dot');
         }
       }
-      if (shapes[i] !== 'other') this.was[i] = shapes[i];
+      if (shapes[i] !== 'other') this.was.set(key, shapes[i]);
     });
+    for (const k of this.was.keys()) if (!alive.has(k)) this.was.delete(k);
+    for (const k of this.lastPos.keys()) if (!alive.has(k)) this.lastPos.delete(k);
   }
 
   // Show glowing pen tips when pointing/pinching so air-drawing feels accurate.
@@ -160,29 +168,32 @@ export class Effects {
 
   // A pointing finger or a pinch draws. A fist wipes it all away.
   draw(hands, shapes, { u, colours, time }) {
-    // A slow phone looks at the hands less often, so a quick finger gets further between two looks.
-    const drawing = new Set(), gap = Math.min(0.6, Math.max(0.01, time - (this.drew ?? time))), reach = (130 + 1600 * gap) * u, ease = 1 - Math.exp(-28 * gap); this.drew = time;
+    const drawing = new Set(), gap = Math.min(0.6, Math.max(0.01, time - (this.drew ?? time))), reach = (130 + 1600 * gap) * u; this.drew = time;
     hands.forEach((h, i) => {
+      const key = h.id ?? i;
       if (shapes[i] === 'fist') { this.ink = []; this.pens.clear(); return; }
-      if (shapes[i] !== 'point' && shapes[i] !== 'pinch') return;
+      if (shapes[i] !== 'point' && shapes[i] !== 'pinch') { this.pens.delete(key); return; }
       const p = shapes[i] === 'pinch' ? middle(h[4], h[8]) : h[8];
-      // The same hand can change place in the list, so carry on the line that ended nearest.
-      const away = (l) => Math.hypot(l.points.at(-1).x - p.x, l.points.at(-1).y - p.y); let line = [...this.pens.values()].filter((l) => !drawing.has(l) && l.points.length > 0 && away(l) < reach).sort((a, b) => away(a) - away(b))[0];
+      const away = (l) => Math.hypot(l.points.at(-1).x - p.x, l.points.at(-1).y - p.y);
+      let line = this.pens.get(key);
+      if (line && (!line.points.length || away(line) >= reach || drawing.has(line))) line = null;
+      if (!line && h.id == null) line = [...this.pens.values()].filter((l) => !drawing.has(l) && l.points.length > 0 && away(l) < reach).sort((a, b) => away(a) - away(b))[0];
       if (!line) { line = { points: [], colour: colours[this.ink.length % colours.length] }; this.ink.push(line); if (this.ink.length > 60) this.ink.shift(); }
-      const last = line.points.at(-1), s = last ? { x: last.x + (p.x - last.x) * ease, y: last.y + (p.y - last.y) * ease } : { x: p.x, y: p.y };
-      if (!last || Math.hypot(s.x - last.x, s.y - last.y) > 1.5 * u) line.points.push(s);
+      const last = line.points.at(-1);
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1.5 * u) line.points.push({ x: p.x, y: p.y });
       if (line.points.length > 600) line.points.shift();
       drawing.add(line);
       line.seen = time;
+      this.pens.set(key, line);
     });
-    this.pens = new Map(this.ink.filter((l) => time - l.seen < 0.35).map((l) => [l, l]));
+    for (const [k, l] of this.pens) if (!drawing.has(l) && time - l.seen >= 0.35) this.pens.delete(k);
   }
 
   // Drawings, sparks and notes move every picture, even between two looks at the hands.
   move(g, { u, dt, pulse, time, fade }) {
     if (fade) {
       this.ink = this.ink.filter((l) => { if (time - l.seen > fade) l.points.splice(0, Math.ceil(l.points.length * dt * 3) + 1); return l.points.length > 1 || time - l.seen < 0.3; });
-      for (const l of this.pens.keys()) if (!l.points.length || !this.ink.includes(l)) this.pens.delete(l);
+      for (const [k, l] of this.pens) if (!l.points.length || !this.ink.includes(l)) this.pens.delete(k);
     }
     this.rings = this.rings.filter((r) => (r.age += dt) < 0.7);
     for (const r of this.rings) { const k = r.age / 0.7; g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - k; g.strokeStyle = r.colour; g.lineWidth = 6 * u * (1 - k) * thick; g.beginPath(); g.arc(r.x, r.y, (18 + 120 * Math.sqrt(k)) * u, 0, 7); g.stroke(); g.restore(); light(g, r.x, r.y, (60 * (1 - k) + 10) * u, r.colour, 1 - k); }
@@ -201,7 +212,7 @@ export class Effects {
         }
         g.drawImage(orb(b.colour), b.x - r * 3.6, b.y - r * 3.6, r * 7.2, r * 7.2);
       }
-      else if (b.kind === 'note' || b.kind === 'heart') { g.globalCompositeOperation = 'source-over'; g.font = `${r * 8}px sans-serif`; g.textAlign = 'center'; g.shadowColor = b.colour; g.shadowBlur = r * 2; g.fillText(b.text || '\u266B\uFE0E', b.x + Math.sin(b.spin) * 5 * u, b.y); g.shadowBlur = 0; g.globalCompositeOperation = 'lighter'; }
+      else if (b.kind === 'note' || b.kind === 'heart') { g.drawImage(orb(b.colour), b.x - r * 5, b.y - r * 5, r * 10, r * 10); g.globalCompositeOperation = 'source-over'; g.font = `${r * 8}px sans-serif`; g.textAlign = 'center'; g.fillText(b.text || '\u266B\uFE0E', b.x + Math.sin(b.spin) * 5 * u, b.y); g.globalCompositeOperation = 'lighter'; }
       else { g.save(); g.translate(b.x, b.y); g.rotate(b.spin); if (b.kind === 'paper') g.fillRect(-r * 1.5, -r * 0.8, r * 3, r * 1.6 * Math.abs(Math.cos(b.spin))); else { g.beginPath(); for (let k = 0; k < 8; k++) { const q = k % 2 ? r * 0.6 : r * 2.4; g.lineTo(Math.cos(k * 0.785) * q, Math.sin(k * 0.785) * q); } g.closePath(); g.fill(); } g.restore(); }
     }
     g.restore();
@@ -225,28 +236,47 @@ export class Effects {
     const stroke = (list, colour, width, alpha) => { g.strokeStyle = colour; g.lineWidth = width * u; g.globalAlpha = alpha; g.beginPath(); for (const [a, b] of list) if (face[a] && face[b]) { g.moveTo(face[a].x, face[a].y); g.lineTo(face[b].x, face[b].y); } g.stroke(); };
     g.save(); g.lineCap = 'round'; g.globalCompositeOperation = 'lighter';
     stroke(this.net.TESSELATION, colours[0], 0.6, (0.16 + 0.3 * pulse) * k * 1.3);
-    g.shadowColor = colours[1]; g.shadowBlur = 8 * u;
-    for (const [n, c] of [['FACE_OVAL', 0], ['LEFT_EYE', 1], ['RIGHT_EYE', 1], ['LEFT_EYEBROW', 2], ['RIGHT_EYEBROW', 2], ['LIPS', 3]]) stroke(this.net[n], colours[c % colours.length], 1.7, k);
+    for (const [n, c] of [['FACE_OVAL', 0], ['LEFT_EYE', 1], ['RIGHT_EYE', 1], ['LEFT_EYEBROW', 2], ['RIGHT_EYEBROW', 2], ['LIPS', 3]]) {
+      stroke(this.net[n], colours[c % colours.length], 4.2, k * 0.25);
+      stroke(this.net[n], colours[c % colours.length], 1.7, k);
+    }
     if (face.length > 468) for (const c of [468, 473]) { const r = Math.hypot(face[c].x - face[c + 1].x, face[c].y - face[c + 1].y); g.strokeStyle = '#fff'; g.beginPath(); g.arc(face[c].x, face[c].y, r, 0, 7); g.stroke(); }
     g.restore();
   }
 
-  // The face covered in little 3D-lit disco-ball mirrors that genuinely flash as you turn.
+  // The face covered in little 3D-lit disco-ball mirrors, batched into 6 fill passes instead of 850+ individual draws.
   mirror(g, face, { colours, pulse, time, facePower: k }) {
     if (!this.net) return;
-    const T = this.net.TESSELATION; g.save(); g.lineWidth = 0.5;
+    const T = this.net.TESSELATION; g.save();
     const l1x = Math.cos(time * 1.4), l1y = Math.sin(time * 0.9) * 0.6, l1z = 0.7;
     const l2x = -Math.sin(time * 1.1), l2y = -0.5, l2z = 0.7;
-    // The outline list holds each triangle as three edges in a row.
+    const buckets = [
+      { fill: '#5c6377', alpha: 0.45 * k, tris: [] },
+      { fill: '#8892aa', alpha: 0.62 * k, tris: [] },
+      { fill: colours[0], alpha: 0.68 * k, tris: [] },
+      { fill: colours[1 % colours.length], alpha: 0.72 * k, tris: [] },
+      { fill: colours[2 % colours.length], alpha: 0.74 * k, tris: [] },
+      { fill: '#ffffff', alpha: 0.96 * k, tris: [] },
+    ];
     for (let i = 0; i + 2 < T.length; i += 3) {
-      const [a, b, c] = [T[i][0], T[i][1], T[i + 1][1]].map((n) => face[n]); if (!a || !b || !c) continue;
-      const ux = b.x - a.x, uy = b.y - a.y, uz = (b.z - a.z) * 180, vx = c.x - a.x, vy = c.y - a.y, vz = (c.z - a.z) * 180;
+      const ia = T[i][0], ib = T[i][1];
+      const ic = T[i + 1][0] !== ia && T[i + 1][0] !== ib ? T[i + 1][0]
+        : T[i + 1][1] !== ia && T[i + 1][1] !== ib ? T[i + 1][1]
+        : T[i + 2][0] !== ia && T[i + 2][0] !== ib ? T[i + 2][0] : T[i + 2][1];
+      if (ic === ia || ic === ib) continue;
+      const a = face[ia], b = face[ib], c = face[ic]; if (!a || !b || !c) continue;
+      const ux = b.x - a.x, uy = b.y - a.y, uz = ((b.z || 0) - (a.z || 0)) * 180, vx = c.x - a.x, vy = c.y - a.y, vz = ((c.z || 0) - (a.z || 0)) * 180;
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, n = Math.hypot(nx, ny, nz) || 1;
       const d1 = Math.max(0, (nx * l1x + ny * l1y + Math.abs(nz) * l1z) / n), d2 = Math.max(0, (nx * l2x + ny * l2y + Math.abs(nz) * l2z) / n);
-      const spec = Math.max(d1 ** 5, d2 ** 5), hot = spec > 0.76 - 0.14 * pulse;
-      g.globalAlpha = (hot ? 0.96 : 0.22 + 0.55 * Math.max(d1, d2)) * k;
-      g.fillStyle = hot ? '#ffffff' : d1 > d2 && d1 > 0.48 ? colours[i % colours.length] : d2 > 0.45 ? colours[(i + 2) % colours.length] : '#5c6377';
-      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.fill();
+      const spec = Math.max(d1 ** 5, d2 ** 5);
+      const idx = spec > 0.76 - 0.14 * pulse ? 5 : d1 > d2 && d1 > 0.48 ? 2 + (i % 2) : d2 > 0.45 ? 4 : Math.max(d1, d2) > 0.3 ? 1 : 0;
+      buckets[idx].tris.push(a, b, c);
+    }
+    for (const { fill, alpha, tris } of buckets) {
+      if (!tris.length) continue;
+      g.globalAlpha = alpha; g.fillStyle = fill; g.beginPath();
+      for (let j = 0; j < tris.length; j += 3) { g.moveTo(tris[j].x, tris[j].y); g.lineTo(tris[j + 1].x, tris[j + 1].y); g.lineTo(tris[j + 2].x, tris[j + 2].y); g.closePath(); }
+      g.fill();
     }
     this.features(g, face, '#ffffff', 1.0, k * 0.85); g.restore();
   }
@@ -273,5 +303,5 @@ export class Effects {
     g.restore();
   }
 
-  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); this.was = []; this.lastPos = []; this.drew = null; }
+  clear() { this.bits = []; this.rings = []; this.echoes = []; this.down.clear(); this.ink = []; this.pens.clear(); this.was.clear(); this.lastPos.clear(); this.drew = null; }
 }
