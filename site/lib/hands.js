@@ -123,14 +123,14 @@ export class WorldView {
     this.y = Math.max(-room, Math.min(room, this.y));
     return this.value();
   }
-  nudge(dx, dy, dz = 1, dt = 0, now = null) {
+  nudge(dx, dy, dz = 1, dt = 0, now = null, aspect = 1) {
     this.grab = null;
     if (now != null) this.pausedUntil = now + 0.8;
     else if (typeof performance !== 'undefined') this.pausedUntil = performance.now() / 1000 + 0.8;
     this.zoom *= dz;
-    const c = Math.cos(-this.turn), s = Math.sin(-this.turn);
-    this.x -= (dx * c - dy * s) / this.zoom;
-    this.y -= (dx * s + dy * c) / this.zoom;
+    const c = Math.cos(-this.turn), s = Math.sin(-this.turn), ax = dx * aspect;
+    this.x -= (ax * c - dy * s) / aspect / this.zoom;
+    this.y -= (ax * s + dy * c) / this.zoom;
     this.turn += dt;
     return this.clamp();
   }
@@ -149,8 +149,8 @@ export class WorldView {
     const center = middle(pa, pb), span = Math.max(1, far(pa, pb)), angle = Math.atan2(pb.y - pa.y, pb.x - pa.x);
     const dt = Math.max(0.001, now - this.last), wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
     const zoom = Math.max(0.65, Math.min(3.5, (g.zoom * span) / g.span)), turn = Math.max(-0.75, Math.min(0.75, g.turn + wrap(angle - g.angle)));
-    const dx = (center.x - g.center.x) / W, dy = (center.y - g.center.y) / H, c = Math.cos(-turn), s = Math.sin(-turn);
-    const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (dx * c - dy * s) / zoom)), ty = Math.max(-room, Math.min(room, g.y - (dx * s + dy * c) / zoom));
+    const aspect = W / H, ax = ((center.x - g.center.x) / W) * aspect, dy = (center.y - g.center.y) / H, c = Math.cos(-turn), s = Math.sin(-turn);
+    const room = Math.max(0.35, (1 - 1 / zoom) * 0.5 + 0.25), tx = Math.max(-room, Math.min(room, g.x - (ax * c - dy * s) / aspect / zoom)), ty = Math.max(-room, Math.min(room, g.y - (ax * s + dy * c) / zoom));
     const calm = 1 - Math.exp(-dt * 14);
     this.x += (tx - this.x) * calm; this.y += (ty - this.y) * calm; this.zoom += (zoom - this.zoom) * calm; this.turn += (turn - this.turn) * calm;
     this.last = now; return this.value();

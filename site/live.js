@@ -437,7 +437,7 @@ const fingers = new Map(), grip = () => { const p = [...fingers.values()], q = p
 view.addEventListener('pointerdown', (e) => { if (state.mode !== 'world' || !looping || fingers.size > 1) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = grip(); view.setPointerCapture?.(e.pointerId); });
 view.addEventListener('pointermove', (e) => {
   if (!drag || !fingers.has(e.pointerId)) return; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const r = view.getBoundingClientRect(), g = grip(), t = g.turn - drag.turn;
-  if (r.width && r.height) world.nudge((g.x - drag.x) / r.width, (g.y - drag.y) / r.height, g.far > 20 && drag.far > 20 ? g.far / drag.far : 1, Math.atan2(Math.sin(t), Math.cos(t))); drag = g;
+  if (r.width && r.height) world.nudge((g.x - drag.x) / r.width, (g.y - drag.y) / r.height, g.far > 20 && drag.far > 20 ? g.far / drag.far : 1, Math.atan2(Math.sin(t), Math.cos(t)), null, r.width / r.height); drag = g;
 });
 for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, (e) => { if (fingers.delete(e.pointerId)) drag = fingers.size ? grip() : null; });
 view.addEventListener('wheel', (e) => { if (state.mode !== 'world' || !looping) return; e.preventDefault(); world.nudge(0, 0, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
@@ -661,7 +661,8 @@ function toggleRecord() {
 }
 $('record').onclick = toggleRecord;
 addEventListener('beforeunload', (e) => { if (recorder) e.preventDefault(); }); // leaving now would lose the recording
-addEventListener('pagehide', () => {
+addEventListener('pagehide', (e) => {
+  if (e.persisted) return;
   looping = false; letGo(); awake.dispose(); track?.close?.(); room.find?.close?.(); flowing?.free?.();
   if ($('take').src) URL.revokeObjectURL($('take').src);
 });
