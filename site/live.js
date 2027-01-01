@@ -89,7 +89,7 @@ function drawMode(c, id) {
   if (id === 'touch') { const h = hand(132, 128, 1); h[4] = { ...h[8] }; e.touch(g, [h], o, () => {}); e.rings.forEach((r) => { r.age = 0.1; }); e.move(g, { ...o, dt: 0.05 }); }
   if (id === 'trail') [0, 1, 2, 3, 4].forEach((k) => { g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.3 + k * 0.17; g.strokeStyle = g.fillStyle = k === 4 ? '#fff' : colours[k]; g.lineWidth = 15; g.lineCap = g.lineJoin = 'round'; g.translate(70 + k * 30, 0); g.beginPath(); g.arc(0, 26, 13, 0, 7); g.fill(); g.stroke(new Path2D('M0 52 V84 M0 56 L-24 40 M0 56 L26 26 M0 84 L-15 124 M0 84 L17 124')); g.restore(); });
   if (id === 'scan') e.scan(g, two, null, { ...o, u: 0.7 });
-  if (id === 'sparks') { e.was = ['fist']; e.sparks([hand(132, 112, 1)], ['open'], { ...o, dt: 0 }); for (let k = 0; k < 5; k++) { g.fillStyle = 'rgba(11,7,16,.35)'; g.fillRect(0, 0, c.width, c.height); e.move(g, { ...o, dt: 0.045 }); } }
+  if (id === 'sparks') { e.was.set(0, 'fist'); e.sparks([hand(132, 112, 1)], ['open'], { ...o, dt: 0 }); for (let k = 0; k < 5; k++) { g.fillStyle = 'rgba(11,7,16,.35)'; g.fillRect(0, 0, c.width, c.height); e.move(g, { ...o, dt: 0.045 }); } }
   if (id === 'draw') { e.ink = [{ points: Array.from({ length: 60 }, (_, k) => { const a = (k / 59) * 6.283; return { x: 132 + 3.1 * 16 * Math.sin(a) ** 3, y: 58 - 3.1 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) }; }), colour: colours[0], seen: 0 }]; e.move(g, { ...o, u: 0.9 }); }
 }
 for (const d of [...new Set(SCENES.map((s) => s.decade))]) {

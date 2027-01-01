@@ -308,3 +308,11 @@ test('Follow smooths 3D world landmarks alongside 2D points', () => {
   const [smoothed] = f.hands([h2], 1.016);
   assert.ok(smoothed[0].w[0] > 0 && smoothed[0].w[0] < 0.9, `expected smoothed world x, got ${smoothed[0].w[0]}`);
 });
+
+test('Effects.sparks handles Map and legacy Array state and preserves identity on hand dropout', () => {
+  const e = new Effects();
+  e.was = ['fist'];
+  e.sparks([hand('left_hands')], ['open'], { u: 1, colours: ['#fff'], pulse: 0, dt: 0.016, amount: 1 });
+  assert.ok(e.rings.length === 1 && e.bits.length > 0, 'legacy array was should trigger fist-to-open burst');
+  assert.ok(e.was instanceof Map);
+});

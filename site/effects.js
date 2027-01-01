@@ -118,6 +118,8 @@ export class Effects {
   }
 
   sparks(hands, shapes, { u, colours, pulse, dt, amount = 1, fresh = true }, g = null) {
+    if (!(this.was instanceof Map)) this.was = new Map(Array.isArray(this.was) ? this.was.map((v, i) => [i, v]) : []);
+    if (!(this.lastPos instanceof Map)) this.lastPos = new Map();
     const alive = new Set();
     hands.forEach((h, i) => {
       const key = h.id ?? i; alive.add(key);
